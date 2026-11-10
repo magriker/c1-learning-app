@@ -1,28 +1,25 @@
-# Database Schema --- C1 English Learning App
+# C1英語学習アプリ — データベース設計書
 
--   Version: 1.0
--   Status: Draft
--   Database: SQLite
--   ORM: Prisma
--   Scope: Reading and Use of English Part 5 MVP
+- バージョン: 1.0
+- 状態: 草案
+- データベース: SQLite
+- ORM: Prisma
+- 対象範囲: Reading and Use of English Part 5のMVP
 
-## 1. Design principles
+## 1. 設計方針
 
-The MVP needs to store four kinds of information:
+MVPでは、次の4種類の情報を保存する。
 
-1.  A **Passage**: the shared reading text.
-2.  A **Question**: one question associated with a passage.
-3.  A **QuestionOption**: one of the four answer choices (A--D).
-4.  An **Attempt**: one answer submitted by the learner.
+1. **Passage（文章）:** 設問で共有する読解本文。
+2. **Question（設問）:** 文章に関連付けられた1つの設問。
+3. **QuestionOption（選択肢）:** 4つの選択肢（A〜D）のうちの1つ。
+4. **Attempt（回答履歴）:** 学習者が送信した1回の回答。
 
-A Part 5 passage normally has multiple questions. Therefore, store the
-passage once and connect its questions to it. Do not repeat the same
-passage text in every question row.
+Part 5の文章には通常、複数の設問がある。そのため本文は1件だけ保存し、設問を関連付ける。各設問の行に同じ本文を繰り返し保存しない。
 
-There is no need for separate tables for AI prompts, generated
-questions, tutors, weaknesses, or other exam skills in this MVP.
+このMVPでは、AIプロンプト、生成問題、チューター、苦手分野、他の試験技能のための専用テーブルは不要とする。
 
-## 2. Entity relationship
+## 2. データモデルの関連
 
 ``` text
 Passage 1 ─────── * Question 1 ─────── * QuestionOption
@@ -34,158 +31,123 @@ Passage 1 ─────── * Question 1 ─────── * QuestionOpt
                       Attempt
 ```
 
--   One Passage has many Questions.
--   One Question has four QuestionOptions.
--   One Question has many Attempts over time.
--   Each Attempt refers to the question answered.
+- 1つのPassageに複数のQuestionが所属する。
+- 1つのQuestionに4つのQuestionOptionが所属する。
+- 1つのQuestionに、複数回のAttemptが時系列で蓄積される。
+- 各Attemptは、回答したQuestionを参照する。
 
-## 3. Tables
+## 3. テーブル定義
 
-### Passage
+### Passage（文章）
 
-Stores the reading text shared by the questions.
+設問で共有する読解本文を保存する。
 
-  -------------------------------------------------------------------------
-  Column            Type                          Required Description
-  ----------------- ---------------- --------------------- ----------------
-  id                String                             Yes Primary key
+| カラム | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| id | String | はい | 主キー |
+| title | String? | いいえ | 文章を識別するための任意のタイトル |
+| text | String | はい | 読解本文の全文 |
+| sourceType | String | はい | 出典種別。例: `official`（公式）、`custom`（自作）、`other`（その他） |
+| sourceTitle | String? | いいえ | 書籍、Webサイト、教材の名称 |
+| sourceReference | String? | いいえ | ページ、URLなど、出典内の場所を特定する情報 |
+| createdAt | DateTime | はい | 作成日時 |
+| updatedAt | DateTime | はい | 最終更新日時 |
+| isArchived | Boolean | はい | 新しい演習の対象から外されているか |
 
-  title             String?                             No Optional title
-                                                           for identifying
-                                                           the passage
+### Question（設問）
 
-  text              String                             Yes Full reading
-                                                           passage
+文章に関する1つの設問を保存する。
 
-  sourceType        String                             Yes For example
-                                                           `official`,
-                                                           `custom`, or
-                                                           `other`
+| カラム | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| id | String | はい | 主キー |
+| passageId | String | はい | Passageへの外部キー |
+| order | Int | はい | 文章内での表示順 |
+| prompt | String | はい | 設問文 |
+| explanation | String | はい | 正答の解説 |
+| evidence | String? | いいえ | 根拠となる文・段落、または根拠を説明するメモ |
+| difficulty | String | はい | 難易度。例: `easy`、`medium`、`hard` |
+| category | String | はい | カテゴリ。例: `inference`、`main_idea`、`attitude` |
+| createdAt | DateTime | はい | 作成日時 |
+| updatedAt | DateTime | はい | 最終更新日時 |
+| isArchived | Boolean | はい | 新しい演習の対象から外されているか |
 
-  sourceTitle       String?                             No Book, website,
-                                                           or material name
+初期カテゴリの推奨値は以下とする。
 
-  sourceReference   String?                             No Page, URL, or
-                                                           other locator
+- `inference`（推論）
+- `main_idea`（主旨）
+- `author_attitude`（筆者の態度）
+- `vocabulary`（語彙）
+- `paraphrasing`（言い換え）
+- `text_structure`（文章構成）
 
-  createdAt         DateTime                           Yes Creation time
+初期段階では単純な文字列として扱う。カテゴリ独自の説明、並び順、管理画面が必要になるまでは、Categoryテーブルを別途設ける必要はない。
 
-  updatedAt         DateTime                           Yes Last update time
+### QuestionOption（選択肢）
 
-  isArchived        Boolean                            Yes Whether it is
-                                                           hidden from new
-                                                           practice
-  -------------------------------------------------------------------------
+設問に対する4つの選択肢を保存する。
 
-### Question
+| カラム | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| id | String | はい | 主キー |
+| questionId | String | はい | Questionへの外部キー |
+| label | String | はい | `A`、`B`、`C`、`D`のいずれか |
+| text | String | はい | 選択肢の本文 |
+| order | Int | はい | 表示順 |
+| isCorrect | Boolean | はい | 正答であるか |
 
-Stores one question about a passage.
+各設問の選択肢がちょうど4つであり、正答がちょうど1つであることを、アプリ側の入力検証で保証する。
 
-  ----------------------------------------------------------------------------
-  Column           Type                          Required Description
-  ---------------- ---------------- --------------------- --------------------
-  id               String                             Yes Primary key
+### Attempt（回答履歴）
 
-  passageId        String                             Yes Foreign key to
-                                                          Passage
+送信された1回の回答を保存する。同じ設問に対して複数回の回答を許可する。
 
-  order            Int                                Yes Display order within
-                                                          the passage
+| カラム | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| id | String | はい | 主キー |
+| questionId | String | はい | Questionへの外部キー |
+| selectedOptionLabel | String | はい | 選択したラベル（`A`〜`D`） |
+| isCorrect | Boolean | はい | サーバー側で判定した正誤 |
+| categorySnapshot | String | はい | 回答時点のカテゴリ |
+| answeredAt | DateTime | はい | 回答送信日時 |
 
-  prompt           String                             Yes Question wording
+`categorySnapshot`により、後から設問のカテゴリを変更しても、過去のカテゴリ別集計が変わらないようにする。回答履歴は、変更される可能性がある選択肢の行に依存せず、回答ラベルを保存する。
 
-  explanation      String                             Yes Explanation of the
-                                                          correct answer
+## 4. データ例
 
-  evidence         String?                             No Relevant
-                                                          sentence/paragraph
-                                                          or evidence note
+1つの文章に2問の設問がある場合を考える（実際のPart 5のセットには6問を含められる）。
 
-  difficulty       String                             Yes For example `easy`,
-                                                          `medium`, `hard`
+**Passage（文章）**
 
-  category         String                             Yes For example
-                                                          `inference`,
-                                                          `main_idea`,
-                                                          `attitude`
+- id: `passage-001`
+- title: `都市の緑地`
+- text: `...読解本文...`
+- sourceType: `custom`
 
-  createdAt        DateTime                           Yes Creation time
+**Question（設問）**
 
-  updatedAt        DateTime                           Yes Last update time
+- id: `question-001`
+- passageId: `passage-001`
+- order: `1`
+- prompt: `筆者は……について何を示唆しているか？`
+- category: `inference`
 
-  isArchived       Boolean                            Yes Whether it is hidden
-                                                          from new practice
-  ----------------------------------------------------------------------------
+**QuestionOption（選択肢）**
 
-Suggested initial category values:
+- questionId: `question-001`
+- A: `...`、B: `...`、C: `...`、D: `...`
+- 1つの選択肢だけを`isCorrect = true`とする。
 
--   `inference`
--   `main_idea`
--   `author_attitude`
--   `vocabulary`
--   `paraphrasing`
--   `text_structure`
+**Attempt（回答履歴）**
 
-Keep these as simple strings initially. A separate Category table is
-unnecessary until categories need their own descriptions, ordering, or
-management UI.
+- questionId: `question-001`
+- selectedOptionLabel: `B`
+- isCorrect: `false`
+- categorySnapshot: `inference`
 
-### QuestionOption
+## 5. Prismaスキーマの草案
 
-Stores the four options for a question.
-
-  Column       Type        Required Description
-  ------------ --------- ---------- ------------------------------------
-  id           String           Yes Primary key
-  questionId   String           Yes Foreign key to Question
-  label        String           Yes `A`, `B`, `C`, or `D`
-  text         String           Yes Option text
-  order        Int              Yes Display order
-  isCorrect    Boolean          Yes Whether this is the correct answer
-
-Application validation must ensure each question has exactly four
-options and exactly one correct option.
-
-### Attempt
-
-Stores one submitted answer. Multiple attempts for the same question are
-allowed.
-
-  Column                Type         Required Description
-  --------------------- ---------- ---------- -----------------------------------
-  id                    String            Yes Primary key
-  questionId            String            Yes Foreign key to Question
-  selectedOptionLabel   String            Yes Selected label (`A`--`D`)
-  isCorrect             Boolean           Yes Result calculated by the server
-  categorySnapshot      String            Yes Category at the time of answering
-  answeredAt            DateTime          Yes Submission time
-
-`categorySnapshot` keeps historical category analytics stable if the
-question's category is later changed. The attempt stores the answer
-label rather than depending on a mutable option row.
-
-## 4. Example data
-
-Imagine one passage with two questions (the real Part 5 set can contain
-six):
-
-**Passage** - id: `passage-001` - title: `Urban green spaces` - text:
-`...reading passage...` - sourceType: `custom`
-
-**Question** - id: `question-001` - passageId: `passage-001` - order:
-`1` - prompt: `What does the writer imply about ...?` - category:
-`inference`
-
-**QuestionOption** - questionId: `question-001` - A: `...` - B: `...` -
-C: `...` - D: `...` - one option has `isCorrect = true`
-
-**Attempt** - questionId: `question-001` - selectedOptionLabel: `B` -
-isCorrect: `false` - categorySnapshot: `inference`
-
-## 5. Prisma schema draft
-
-This is a starting point. Let Prisma generate and validate the final
-migration against the installed Prisma version.
+以下は設計の出発点とする。最終的なマイグレーションは、インストールしたPrismaのバージョンに合わせて生成・検証する。
 
 ``` prisma
 generator client {
@@ -263,90 +225,74 @@ model Attempt {
 }
 ```
 
-## 6. Important data rules
+## 6. 重要なデータルール
 
-Enforce these rules in server-side validation and service logic:
+サーバー側の入力検証とサービスの処理で、以下を保証する。
 
--   A passage must have at least one question before it can be used for
-    practice.
--   Each question must have exactly four options labelled A--D.
--   Exactly one option must be correct.
--   A selected option must belong to the question being answered.
--   The server calculates `isCorrect`; the browser must not submit it.
--   Archived passages/questions are excluded from new practice but
-    remain available for history.
+- 演習で利用する文章には、少なくとも1問の設問があること。
+- 各設問にA〜Dの4つの選択肢があること。
+- 正答がちょうど1つであること。
+- 選択された選択肢が、回答対象の設問に所属すること。
+- `isCorrect`はサーバーで計算し、ブラウザーから送信させないこと。
+- アーカイブ済みの文章・設問は新しい演習から除外し、履歴では引き続き参照できること。
 
-SQLite constraints alone do not conveniently enforce "exactly four child
-rows and exactly one correct child row" at all times. Validate this when
-creating/updating a question or passage, ideally in a database
-transaction.
+SQLiteの制約だけで「子レコードが常にちょうど4件あり、そのうち正答がちょうど1件であること」を保証するのは容易ではない。設問や文章の作成・更新時に検証する。可能であれば、DBトランザクション内で実施する。
 
-## 7. Editing and deletion policy
+## 7. 編集・削除の方針
 
-Attempts are learning records, so avoid silently changing their meaning.
+回答履歴は学習記録なので、その意味が知らないうちに変わらないようにする。
 
-For the MVP:
+MVPでは以下の方針とする。
 
--   If a question has no attempts, it can be edited normally.
--   If a question already has attempts, do not physically delete it.
--   Prefer archiving it. If its wording, options, or correct answer need
-    substantial changes, create a new question and archive the old one.
--   Do not cascade-delete attempts when archiving a passage or question.
+- 回答履歴のない設問は通常どおり編集できる。
+- 回答履歴がある設問は物理削除しない。
+- アーカイブを優先する。設問文・選択肢・正答を大幅に変更する必要がある場合は、新しい設問を作り、古い設問をアーカイブする。
+- 文章・設問のアーカイブ時に、回答履歴を連鎖的に削除しない。
 
-This keeps historical accuracy and avoids adding a full
-question-versioning system too early.
+これにより、過去の正答率を維持しながら、本格的な問題の版管理の仕組みを早期に導入せずに済む。
 
-## 8. How the backend uses the schema
+## 8. バックエンドでのスキーマ利用方法
 
-### Registering content
+### 教材の登録
 
-1.  Receive passage text, source metadata, and question data.
-2.  Validate the passage and all its questions/options.
-3.  In one Prisma transaction, create the Passage, its Questions, and
-    each Question's four options.
-4.  Return the created passage with its questions and options.
+1. 本文、出典情報、設問データを受け取る。
+2. 文章と、すべての設問・選択肢を検証する。
+3. 1つのPrismaトランザクション内で、Passage、Question、各設問の4つのQuestionOptionを作成する。
+4. 作成した文章と設問・選択肢を返す。
 
-### Loading a practice
+### 演習の読み込み
 
-1.  Query a non-archived Passage.
-2.  Include its non-archived Questions.
-3.  Include each question's options.
-4.  Return the content to the frontend.
-5.  Do not expose internal correctness fields such as `isCorrect` in the
-    practice response. The correct answer should be revealed only after
-    submission.
+1. アーカイブされていないPassageを取得する。
+2. その文章に所属する、アーカイブされていないQuestionを含める。
+3. 各設問の選択肢を含める。
+4. 教材をフロントエンドに返す。
+5. 演習用レスポンスに`isCorrect`などの内部的な正答情報を含めない。正答は回答送信後にのみ公開する。
 
-### Submitting an answer
+### 回答の送信
 
-1.  Receive `questionId` and `selectedOptionId`.
-2.  Load the question and its options from the database.
-3.  Verify that the selected option belongs to that question.
-4.  Compare it with the correct option on the server.
-5.  Create an Attempt with the selected label, result, and category
-    snapshot.
-6.  Return correctness, explanation, evidence, and the correct option to
-    the frontend.
+1. `questionId`と`selectedOptionId`を受け取る。
+2. DBから設問と選択肢を取得する。
+3. 選択された選択肢が、その設問に所属することを検証する。
+4. サーバー側で正答と比較する。
+5. 選択したラベル、正誤、回答時点のカテゴリを含むAttemptを作成する。
+6. 正誤、解説、根拠、正答の選択肢をフロントエンドに返す。
 
-### Building the dashboard
+### ダッシュボードの集計
 
-Query Attempts and group them by `categorySnapshot` to calculate
-category-level totals and accuracy. No separate weakness table is
-required.
+Attemptを取得し、`categorySnapshot`でグループ化して、カテゴリ別の件数と正答率を計算する。苦手分野専用のテーブルは不要とする。
 
-## 9. Deliberately postponed
+## 9. 意図的に後回しにするもの
 
-Do not add these until an actual feature requires them:
+実際の機能で必要になるまで、以下を追加しない。
 
--   User table and authentication
--   Separate Skill, ExamPart, or generic Activity tables
--   Writing submissions and essay feedback
--   Listening audio files and transcripts
--   Speaking recordings and transcripts
--   AI-generated content metadata
--   PDF files, OCR results, or extraction jobs
--   Vector embeddings or RAG tables
--   Precomputed weakness/analytics tables
+- Userテーブルと認証。
+- Skill、ExamPart、汎用Activityの専用テーブル。
+- ライティングの提出データと英作文へのフィードバック。
+- リスニング音声ファイルと文字起こし。
+- スピーキングの録音と文字起こし。
+- AI生成コンテンツの付随情報。
+- PDFファイル、OCR結果、抽出処理のジョブ。
+- ベクトル埋め込みやRAG用のテーブル。
+- 事前計算した苦手分野・分析用のテーブル。
 
-When adding another skill, first design the data model around its actual
-content and workflow. The MVP schema is intentionally optimized for the
-current Reading Part 5 use case.
+他技能を追加するときは、その具体的な教材と利用の流れに合わせてデータモデルを設計する。MVPのスキーマは、現在のReading Part 5の用途に合わせて意図的に最適化している。

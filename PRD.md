@@ -1,203 +1,203 @@
-# C1 English Learning App — Product Requirements Document (PRD)
+# C1英語学習アプリ — プロダクト要件定義書（PRD）
 
-- **Version:** 1.1
-- **Status:** Draft / MVP baseline
-- **Intended use:** Personal, local-only learning application
-- **Related documents:** `TECHNICAL_DESIGN.md`, `DATABASE_SCHEMA.md`
+- **バージョン:** 1.1
+- **状態:** 草案 / MVPの基準
+- **利用目的:** 個人用・ローカル環境専用の学習アプリ
+- **関連資料:** `TECHNICAL_DESIGN.md`、`DATABASE_SCHEMA.md`
 
-## 1. Purpose
+## 1. 目的
 
-Build a personal application to prepare for Cambridge C1 Advanced. The app will provide reading exercises, deterministic grading, answer explanations, learning history, and a simple dashboard to help identify weaker question categories.
+Cambridge C1 Advancedの試験対策を行う個人用アプリを開発する。読解演習、保存された正答に基づく採点、解説、学習履歴、簡単なダッシュボードを提供し、苦手な問題カテゴリを把握できるようにする。
 
-The long-term goal is to support Reading, Writing, Listening, and Speaking, potentially with AI-assisted learning. The initial release must remain small and independently useful **without AI**.
+長期的にはリーディング・ライティング・リスニング・スピーキングに対応し、AIを活用した学習支援も検討する。ただし、初期リリースは小さく保ち、**AIを使わなくても単独で役立つもの**にする。
 
-## 2. Target user and operating assumptions
+## 2. 対象ユーザーと運用上の前提
 
-- One user: the developer, studying for Cambridge C1 Advanced.
-- Runs locally on the developer's computer; no public deployment is planned.
-- No login, user accounts, cloud sync, or multi-user features.
-- Learning materials are registered manually in the MVP.
+- ユーザーはCambridge C1 Advancedを学習する開発者本人の1人。
+- 開発者のPC上でローカル実行する。一般公開は予定しない。
+- ログイン、ユーザーアカウント、クラウド同期、複数ユーザー向け機能は設けない。
+- MVPでは教材を手動で登録する。
 
-## 3. MVP scope
+## 3. MVPの対象範囲
 
-**Only Reading and Use of English — Part 5 (multiple-choice reading comprehension).**
+**Reading and Use of English — Part 5（選択式の読解問題）のみを対象とする。**
 
-A practice passage contains a reading text and normally six questions with four options (A–D) each.
+1つの演習用文章は、読解本文と通常6問の設問で構成される。各設問には4つの選択肢（A〜D）がある。
 
-### In scope
+### 対象に含める機能
 
-1. Create, view, edit, and archive passages and their questions.
-2. Register four answer options and one correct answer for each question.
-3. Register explanations, evidence, difficulty, question category, and source metadata.
-4. Read a passage and answer its questions.
-5. Grade answers deterministically against stored correct options.
-6. Show correctness, correct answer, explanation, and evidence after submission.
-7. Save each answer attempt and its timestamp.
-8. Review recent attempts and overall progress.
-9. Show accuracy by question category as a simple weakness indicator.
+1. 文章と設問の作成・閲覧・編集・アーカイブ。
+2. 各設問への4つの選択肢と1つの正答の登録。
+3. 解説、根拠、難易度、問題カテゴリ、出典情報の登録。
+4. 文章を読んで設問に回答する機能。
+5. 保存された正答と照合する、結果が一意に決まる採点。
+6. 回答送信後の正誤・正答・解説・根拠の表示。
+7. 各回答と回答日時の保存。
+8. 最近の回答と学習全体の進捗の確認。
+9. 苦手分野を把握する簡単な指標としての、カテゴリ別正答率の表示。
 
-### Out of scope
+### 対象に含めない機能
 
-- AI-generated questions, AI tutor, AI grading, and AI-based analysis.
-- PDF upload/import, OCR, or automatic question extraction.
-- Other Reading/Use of English parts; Writing, Listening, and Speaking.
-- Audio recording, transcription, speech synthesis, and essay assessment.
-- Authentication, public hosting, cloud synchronization, collaboration.
-- Vector databases, RAG, agents, and complex personalization.
+- AIによる問題生成、AIチューター、AI採点、AI分析。
+- PDFのアップロード・取り込み、OCR、問題の自動抽出。
+- Reading and Use of Englishの他のPart、ライティング、リスニング、スピーキング。
+- 音声録音、文字起こし、音声合成、英作文の評価。
+- 認証、一般公開、クラウド同期、共同作業。
+- ベクトルデータベース、RAG、エージェント、複雑な個別最適化。
 
-## 4. Core user journeys
+## 4. 主な利用の流れ
 
-### 4.1 Register a passage
+### 4.1 文章を登録する
 
-1. Open question management.
-2. Enter passage text and optional title/source information.
-3. Add questions with prompts, four options, correct option, category, difficulty, explanation, and evidence.
-4. Save the passage and questions.
-5. The content becomes available for practice.
+1. 問題管理画面を開く。
+2. 本文を入力し、必要に応じてタイトルと出典情報を入力する。
+3. 設問文、4つの選択肢、正答、カテゴリ、難易度、解説、根拠を登録する。
+4. 文章と設問を保存する。
+5. 登録した教材が演習で利用できるようになる。
 
-For initial development, one sample passage with six questions may be inserted as seed data before building the management UI.
+開発初期は、管理画面を作る前に、文章1件と6問の設問をサンプルの初期データ（シードデータ）として登録してもよい。
 
-### 4.2 Practice Reading Part 5
+### 4.2 Reading Part 5を練習する
 
-1. Open Reading practice from the dashboard.
-2. Select an available passage.
-3. Read the passage and choose an answer to a question.
-4. Submit the answer.
-5. See whether it was correct, the correct option, and the explanation/evidence.
-6. Continue through the remaining questions.
+1. ダッシュボードから読解演習を開く。
+2. 利用可能な文章を選ぶ。
+3. 文章を読み、設問の選択肢を選ぶ。
+4. 回答を送信する。
+5. 正誤、正答、解説・根拠を確認する。
+6. 残りの設問に進む。
 
-The MVP may show one question at a time while keeping the passage accessible. A timed exam mode is not required.
+MVPでは、本文を参照できる状態で設問を1問ずつ表示してもよい。制限時間付きの試験モードは必須ではない。
 
-### 4.3 Review learning history
+### 4.3 学習履歴を確認する
 
-1. Open the dashboard or history page.
-2. Review number of attempts, number correct, and overall accuracy.
-3. Review recent attempts and accuracy by category.
-4. Identify categories with relatively low accuracy for further practice.
+1. ダッシュボードまたは履歴画面を開く。
+2. 回答数、正答数、全体の正答率を確認する。
+3. 最近の回答とカテゴリ別正答率を確認する。
+4. 正答率が比較的低いカテゴリを把握し、追加の練習につなげる。
 
-## 5. Functional requirements
+## 5. 機能要件
 
-### FR-01 Dashboard
+### FR-01 ダッシュボード
 
-- Show total submitted answers, correct answers, and overall accuracy.
-- Show recent practice history.
-- Show category-level accuracy with attempt counts.
-- Provide a clear entry point to Reading Part 5 practice.
-- Keep the interface simple and readable; no complex analytics is required.
+- 送信済みの総回答数、正答数、全体の正答率を表示する。
+- 最近の演習履歴を表示する。
+- カテゴリ別の正答率と回答数を表示する。
+- Reading Part 5の演習へ進む導線を明確にする。
+- 画面は簡潔で読みやすくする。複雑な分析は不要とする。
 
-### FR-02 Reading practice
+### FR-02 読解演習
 
-- Display a passage and its questions in a stable order.
-- Each question presents exactly four choices labelled A–D.
-- Allow the user to select and submit one choice.
-- Prevent accidental duplicate submissions from a single click.
-- Do not expose correct-answer flags in the pre-submission API response.
+- 本文と設問を一定の順序で表示する。
+- 各設問にはA〜Dの4つの選択肢を表示する。
+- ユーザーが1つの選択肢を選んで送信できるようにする。
+- 1回のクリックによる意図しない重複送信を防ぐ。
+- 回答送信前のAPIレスポンスに正答フラグを含めない。
 
-### FR-03 Grading and explanations
+### FR-03 採点と解説
 
-- Determine correctness on the server using the stored correct option.
-- Return correctness, correct answer, explanation, and evidence after submission.
-- Show an explanation for the correct answer. Optional explanations for individual distractors may be included in later iterations.
-- Do not require an LLM for grading or explanation display.
+- 保存された正答を使い、サーバー側で正誤を判定する。
+- 回答送信後に、正誤・正答・解説・根拠を返す。
+- 正答の解説を表示する。不正解の選択肢ごとの解説は、後の段階で任意に追加してよい。
+- 採点と解説表示にLLMを必須としない。
 
-### FR-04 Attempt history
+### FR-04 回答履歴
 
-- Store question reference, selected answer, calculated correctness, category at the time of answering, and submission time.
-- Allow repeated attempts on the same question.
-- Display recent attempts in reverse chronological order.
+- 回答した設問への参照、選んだ回答、判定された正誤、回答時点のカテゴリ、回答送信日時を保存する。
+- 同じ設問に繰り返し回答できるようにする。
+- 最近の回答を新しい順に表示する。
 
-### FR-05 Question management
+### FR-05 問題管理
 
-- Create and edit passage text, title, and source metadata.
-- Create and edit question prompts, options, correct answer, category, difficulty, explanation, and evidence.
-- Validate four options and exactly one correct answer per question.
-- Archive passages/questions to exclude them from new practice without losing history.
-- To preserve the meaning of existing attempts, substantial changes to answered questions should be handled by creating a new question and archiving the original.
+- 本文、タイトル、出典情報を作成・編集できるようにする。
+- 設問文、選択肢、正答、カテゴリ、難易度、解説、根拠を作成・編集できるようにする。
+- 各設問の選択肢が4つで、正答がちょうど1つであることを検証する。
+- 文章・設問をアーカイブし、履歴を失わずに新しい演習の対象から外せるようにする。
+- 既存の回答履歴の意味を保つため、回答済みの設問を大幅に変更する場合は、新しい設問を作成し、元の設問をアーカイブする。
 
-### FR-06 Category analysis
+### FR-06 カテゴリ分析
 
-Initial categories:
+初期カテゴリは以下とする。
 
-- Inference
-- Main Idea
-- Author's Attitude
-- Vocabulary
-- Paraphrasing
-- Text Structure
+- 推論（Inference）
+- 主旨（Main Idea）
+- 筆者の態度（Author's Attitude）
+- 語彙（Vocabulary）
+- 言い換え（Paraphrasing）
+- 文章構成（Text Structure）
 
-Compute counts and accuracy from attempts; a dedicated weakness table is not required. Categories with few attempts should not be presented as definitive weaknesses.
+回答履歴から件数と正答率を計算する。苦手分野専用のテーブルは不要とする。回答数が少ないカテゴリについて、苦手であると断定する表示は避ける。
 
-## 6. Data requirements
+## 6. データ要件
 
-The initial database contains four primary entities:
+初期のデータベースは、次の4つの主要なデータモデルで構成する。
 
-- **Passage:** shared reading text and source information.
-- **Question:** question prompt, category, difficulty, explanation, and evidence; belongs to a Passage.
-- **QuestionOption:** four choices for a Question, with one marked correct.
-- **Attempt:** one submitted answer and its grading result; belongs to a Question.
+- **Passage（文章）:** 設問で共有する本文と出典情報。
+- **Question（設問）:** 設問文、カテゴリ、難易度、解説、根拠。Passageに所属する。
+- **QuestionOption（選択肢）:** Questionに対する4つの選択肢。1つを正答として設定する。
+- **Attempt（回答履歴）:** 1回の回答と採点結果。Questionに所属する。
 
-Refer to `DATABASE_SCHEMA.md` for field definitions and relationships.
+フィールド定義と関連は`DATABASE_SCHEMA.md`を参照する。
 
-## 7. Technical direction
+## 7. 技術方針
 
-- **Frontend:** Vue 3, TypeScript, Nuxt.
-- **Backend:** Nuxt server routes running on Node.js/Nitro.
-- **Database:** SQLite.
-- **ORM:** Prisma.
-- **Styling:** Tailwind CSS.
-- **Testing:** Vitest and Playwright.
+- **フロントエンド:** Vue 3、TypeScript、Nuxt。
+- **バックエンド:** Node.js / Nitro上で動作するNuxtのサーバールート。
+- **データベース:** SQLite。
+- **ORM:** Prisma。
+- **スタイリング:** Tailwind CSS。
+- **テスト:** VitestとPlaywright。
 
-Use a single Nuxt project for the MVP. Separate UI code, server-side business logic, and database access where useful, without adding unnecessary layers or services.
+MVPは単一のNuxtプロジェクトで構成する。必要に応じてUI、サーバー側の業務ロジック、DBアクセスを分離し、不要な層やサービスは追加しない。
 
-Refer to `TECHNICAL_DESIGN.md` for architecture, API endpoints, and implementation sequence.
+構成、APIエンドポイント、実装順序は`TECHNICAL_DESIGN.md`を参照する。
 
-## 8. Non-functional requirements
+## 8. 非機能要件
 
-- **Maintainability:** TypeScript; small, understandable modules; clear naming.
-- **Reliability:** Persist attempts in SQLite and avoid deleting historical attempts when content is archived.
-- **Validation:** Validate incoming API data on the server; do not trust client-supplied grading results.
-- **Privacy:** Keep the app and learning records local; do not commit personal DB files or secrets.
-- **Backup:** Allow simple backup of the SQLite database file.
-- **Extensibility:** Future skills and AI capabilities should be addable without rewriting the Reading MVP, but should not be implemented prematurely.
-- **Usability:** Prioritize a clear dashboard and readable passage/question layout over visual complexity.
+- **保守性:** TypeScriptを使用し、小さく理解しやすいモジュールと明確な命名を採用する。
+- **信頼性:** 回答履歴をSQLiteに永続化し、教材のアーカイブ時に過去の回答履歴を削除しない。
+- **入力検証:** APIへの入力はサーバー側で検証し、クライアントから送られた採点結果を信用しない。
+- **プライバシー:** アプリと学習記録をローカルに保持する。個人用DBファイルや秘密情報をコミットしない。
+- **バックアップ:** SQLiteのDBファイルを簡単にバックアップできるようにする。
+- **拡張性:** 読解MVPを作り直さずに他技能やAI機能を追加できる構成を目指す。ただし、先回りして実装しない。
+- **使いやすさ:** 見た目の複雑さより、分かりやすいダッシュボードと読みやすい本文・設問の配置を優先する。
 
-## 9. MVP acceptance criteria
+## 9. MVPの受け入れ基準
 
-The MVP is complete when all of the following are demonstrated locally:
+ローカル環境で以下をすべて確認できたとき、MVPを完了とする。
 
-1. The Nuxt application starts successfully.
-2. At least one Part 5 passage and its questions can be registered or loaded from seed data.
-3. The passage and four-choice questions display correctly.
-4. An answer can be submitted and graded on the server.
-5. The result displays the correct option, explanation, and evidence.
-6. An attempt is saved in SQLite and remains after restarting the app.
-7. History displays saved attempts.
-8. Dashboard displays total attempts, accuracy, and category-level performance.
-9. Question management supports creating/editing content and archiving it without deleting history.
-10. Core grading and persistence behavior is covered by automated tests.
+1. Nuxtアプリが正常に起動する。
+2. Part 5の文章と設問を少なくとも1セット、登録またはシードデータから読み込める。
+3. 本文と4択の設問が正しく表示される。
+4. 回答を送信し、サーバー側で採点できる。
+5. 結果画面に正答、解説、根拠が表示される。
+6. 回答履歴がSQLiteに保存され、アプリ再起動後も残る。
+7. 保存した回答履歴を履歴画面で確認できる。
+8. ダッシュボードに総回答数、正答率、カテゴリ別の成績が表示される。
+9. 問題管理画面で教材の作成・編集と、履歴を削除しないアーカイブができる。
+10. 主要な採点・永続化の動作が自動テストで検証されている。
 
-## 10. Future roadmap (not MVP commitments)
+## 10. 将来のロードマップ（MVPには含めない）
 
-- Reading and Use of English Parts 1–4 and 6–8.
-- Writing practice and feedback.
-- Listening practice with audio and transcripts.
-- Speaking practice with recording and feedback.
-- AI Tutor, personalized explanations, and generated practice questions via OpenAI API.
-- Assisted import of user-provided learning materials.
+- Reading and Use of EnglishのPart 1〜4、6〜8。
+- ライティング練習とフィードバック。
+- 音声と文字起こしを使ったリスニング練習。
+- 録音とフィードバックを使ったスピーキング練習。
+- OpenAI APIによるAIチューター、個別の解説、演習問題の生成。
+- ユーザーが用意した教材の取り込み支援。
 
-Each future capability should be scoped and designed only when implementation begins.
+各機能の範囲と設計は、実装を開始するときに決める。
 
-## 11. Development approach
+## 11. 開発の進め方
 
-1. Confirm PRD, technical design, and DB schema are consistent.
-2. Initialize Nuxt and configure local development.
-3. Set up Prisma/SQLite and migrations.
-4. Seed a sample passage and six questions.
-5. Implement reading API and practice UI.
-6. Implement answer submission, grading, and attempt persistence.
-7. Add result explanations and history.
-8. Add dashboard summaries.
-9. Add question management.
-10. Add validation, tests, and refinements.
+1. PRD、技術設計、DBスキーマの整合性を確認する。
+2. Nuxtを初期化し、ローカル開発環境を設定する。
+3. Prisma・SQLiteとマイグレーションを設定する。
+4. サンプル文章1件と6問の設問を登録する。
+5. 読解用APIと演習画面を実装する。
+6. 回答送信、採点、回答履歴の永続化を実装する。
+7. 結果の解説と履歴画面を追加する。
+8. ダッシュボードに集計を追加する。
+9. 問題管理機能を追加する。
+10. 入力検証、テスト、改善を追加する。
 
-Work with Codex in small, reviewable tasks. For each task, confirm the intended behavior, inspect code changes, and run relevant checks before moving on.
+Codexとは、小さくレビュー可能なタスクに分けて作業する。各タスクで意図する動作を確認し、変更内容を見て、関連する確認を行ってから次に進む。

@@ -1,70 +1,59 @@
-# Technical Design --- C1 English Learning App
+# C1英語学習アプリ — 技術設計書
 
--   Version: 1.0
--   Status: Draft
--   Scope: Local personal MVP
--   Related document: `DATABASE_SCHEMA.md`
+- バージョン: 1.0
+- 状態: 草案
+- 対象範囲: 個人用・ローカル環境向けMVP
+- 関連資料: `DATABASE_SCHEMA.md`
 
-## 1. Goals
+## 1. 目標
 
-Build a small local learning application for Cambridge C1 Advanced
-preparation.
+Cambridge C1 Advancedの試験対策を行う、小規模なローカル学習アプリを開発する。
 
-The MVP supports **Reading and Use of English Part 5 only**. It lets the
-user register passages and questions, answer them, see deterministic
-grading and explanations, and review learning history and category-level
-performance.
+MVPは**Reading and Use of English Part 5のみ**に対応する。文章と設問の登録、回答、保存された正答に基づく採点と解説の確認、学習履歴とカテゴリ別成績の確認ができるようにする。
 
-The design should leave a straightforward path to adding other skills
-later, without implementing speculative abstractions now.
+将来、他技能を追加しやすい構成にする。ただし、用途が具体化していない段階で汎用化の仕組みを実装しない。
 
-## 2. Non-goals for the MVP
+## 2. MVPの対象に含めないもの
 
--   AI question generation, AI tutor, AI grading, or AI explanations
--   PDF import, OCR, or automatic question extraction
--   Writing, Listening, or Speaking workflows
--   Authentication, multiple users, cloud synchronization, or public
-    deployment
--   Vector databases, RAG, or multi-agent architecture
+- AIによる問題生成、AIチューター、AI採点、AIによる解説。
+- PDF取り込み、OCR、問題の自動抽出。
+- ライティング、リスニング、スピーキングの学習機能。
+- 認証、複数ユーザー対応、クラウド同期、一般公開。
+- ベクトルデータベース、RAG、マルチエージェント構成。
 
-Keep future AI integration separate from the current answer/grading
-flow. Do not add AI-specific tables or services yet.
+将来のAI連携は、現在の回答・採点の処理と分離する。現時点ではAI専用のテーブルやサービスを追加しない。
 
-## 3. Technology
+## 3. 採用技術
 
-  Area                    Choice
-  ----------------------- --------------------------------------
-  Frontend                Vue 3 + TypeScript
-  Application framework   Nuxt
-  Backend                 Nuxt server routes (Nitro / Node.js)
-  Database                SQLite
-  ORM                     Prisma
-  Styling                 Tailwind CSS
-  Unit/component tests    Vitest
-  Browser tests           Playwright
+| 領域 | 採用技術 |
+| --- | --- |
+| フロントエンド | Vue 3 + TypeScript |
+| アプリケーションフレームワーク | Nuxt |
+| バックエンド | Nuxtのサーバールート（Nitro / Node.js） |
+| データベース | SQLite |
+| ORM | Prisma |
+| スタイリング | Tailwind CSS |
+| 単体・コンポーネントテスト | Vitest |
+| ブラウザーテスト | Playwright |
 
-Run the application locally. Keep the database file in a predictable
-local location and exclude it from Git if it contains personally
-registered material or learning history.
+アプリはローカルで実行する。DBファイルは場所が分かりやすいローカルの保存先に置き、個人が登録した教材や学習履歴が含まれる場合はGitの管理対象から除外する。
 
-## 4. High-level architecture
+## 4. 全体構成
 
-Use one Nuxt project. The browser UI calls server API routes; server
-routes validate input and call server-side services/repositories;
-repositories use Prisma to access SQLite.
+単一のNuxtプロジェクトを使用する。ブラウザーのUIからサーバーAPIを呼び出す。サーバールートで入力を検証し、サーバー側のサービス・リポジトリを呼び出す。リポジトリはPrismaを使ってSQLiteにアクセスする。
 
-``` text
-Browser (Vue pages/components)
+```text
+ブラウザー（Vueのページ・コンポーネント）
         |
-        | HTTP request (/api/...)
+        | HTTPリクエスト（/api/...）
         v
-Nuxt server routes
+Nuxtのサーバールート
         |
-        | validate request / call use-case
+        | 入力検証・ユースケースの呼び出し
         v
-Server services
+サーバー側のサービス
         |
-        | query or persist data
+        | データの取得・保存
         v
 Prisma Client
         |
@@ -72,22 +61,19 @@ Prisma Client
 SQLite
 ```
 
-Responsibilities:
+役割分担は以下とする。
 
--   **Pages/components:** render screens and handle user interaction.
--   **Server routes:** define HTTP endpoints, parse and validate input,
-    return response data.
--   **Services:** implement use cases such as submitting an answer and
-    calculating progress.
--   **Prisma:** database access and schema migrations.
--   **SQLite:** persist passages, questions, options, and attempts.
+- **ページ・コンポーネント:** 画面の描画とユーザー操作の処理。
+- **サーバールート:** HTTPエンドポイントの定義、入力の解析・検証、レスポンスの返却。
+- **サービス:** 回答送信や進捗集計などのユースケースの実装。
+- **Prisma:** DBアクセスとスキーマのマイグレーション。
+- **SQLite:** 文章、設問、選択肢、回答履歴の永続化。
 
-Do not put grading rules directly in Vue components or duplicate them in
-multiple API routes.
+採点ルールをVueコンポーネントに直接書いたり、複数のAPIルートに重複して実装したりしない。
 
-## 5. Suggested project structure
+## 5. 推奨するプロジェクト構成
 
-Nuxt's `server/` directory is at the project root by default.
+Nuxtの`server/`ディレクトリは、標準ではプロジェクトルートに配置する。
 
 ``` text
 c1-learning-app/
@@ -124,171 +110,130 @@ c1-learning-app/
 └─ package.json
 ```
 
-Start with only the files needed for the first vertical slice. This
-structure is a guide, not a requirement to create every folder
-immediately.
+最初は、1つの機能を画面からDBまで通して動かすために必要なファイルだけを作る。この構成は目安であり、すべてのフォルダーを最初から作る必要はない。
 
-## 6. Main screens
+## 6. 主な画面
 
-### Dashboard
+### ダッシュボード
 
--   Number of completed answers
--   Overall accuracy
--   Recent practice history
--   Accuracy by category
--   Entry point to Reading Part 5 practice
+- 回答済みの件数。
+- 全体の正答率。
+- 最近の演習履歴。
+- カテゴリ別正答率。
+- Reading Part 5の演習への導線。
 
-### Reading practice
+### 読解演習
 
--   Show one passage and its six questions.
--   Each question has four options (A--D).
--   The user selects an answer and submits it.
--   The screen shows whether the answer is correct and provides an
-    explanation/evidence.
+- 文章1件と6問の設問を表示する。
+- 各設問に4つの選択肢（A〜D）を表示する。
+- ユーザーが選択肢を選んで回答を送信する。
+- 正誤と解説・根拠を表示する。
 
-For the first implementation, it is acceptable to show one question at a
-time while keeping the passage visible.
+初回の実装では、本文を表示したまま、設問を1問ずつ表示してもよい。
 
-### Question management
+### 問題管理
 
--   List registered passages.
--   Create and edit a passage and its questions.
--   Add four options to each question.
--   Set the correct option, explanation, evidence, difficulty, category,
-    and source metadata.
--   Archive content that should no longer appear in practice.
+- 登録済みの文章を一覧表示する。
+- 文章と設問を作成・編集する。
+- 各設問に4つの選択肢を追加する。
+- 正答、解説、根拠、難易度、カテゴリ、出典情報を設定する。
+- 演習に表示しなくなった教材をアーカイブする。
 
-### History
+### 履歴
 
--   Show past answers, timestamps, and correctness.
--   Show simple aggregate performance by category.
+- 過去の回答、回答日時、正誤を表示する。
+- カテゴリ別の簡単な集計結果を表示する。
 
-## 7. Backend API outline
+## 7. バックエンドAPIの概要
 
-Use REST-style Nuxt server routes. Exact filenames can follow Nuxt's
-file-based routing conventions.
+REST形式のNuxtサーバールートを使用する。具体的なファイル名は、Nuxtのファイルベースルーティングの規則に従う。
 
-  --------------------------------------------------------------------------
-  Method                  Endpoint                   Purpose
-  ----------------------- -------------------------- -----------------------
-  GET                     `/api/passages`            List passages
+| メソッド | エンドポイント | 目的 |
+| --- | --- | --- |
+| GET | `/api/passages` | 文章の一覧を取得する |
+| GET | `/api/passages/:id` | 文章と、その設問・選択肢を取得する |
+| POST | `/api/passages` | 文章と設問を作成する |
+| PATCH | `/api/passages/:id` | 許可される範囲で文章・設問を更新する |
+| DELETE | `/api/passages/:id` | 学習履歴を物理削除せず、文章をアーカイブする |
+| POST | `/api/attempts` | 回答を送信し、結果を保存する |
+| GET | `/api/attempts` | 最近の回答履歴を取得する |
+| GET | `/api/analytics/summary` | 全体・カテゴリ別の学習状況を取得する |
 
-  GET                     `/api/passages/:id`        Get a passage with its
-                                                     questions and options
+各エンドポイントは小さく保つ。例えば、回答用エンドポイントは設問IDと選択した選択肢IDを受け取る。ブラウザーから送られた正誤の値を**信用してはならない**。
 
-  POST                    `/api/passages`            Create a passage and
-                                                     its questions
+## 8. 回答送信の流れ
 
-  PATCH                   `/api/passages/:id`        Update passage/question
-                                                     content when allowed
+1. ユーザーがVueの画面で選択肢を選ぶ。
+2. 画面から`POST /api/attempts`へ`questionId`と`selectedOptionId`を送信する。
+3. サーバーは設問と選択肢の存在、および選択肢がその設問に所属することを検証する。
+4. サーバーはSQLiteから正答を取得する。
+5. 選択された選択肢と正答を比較する。
+6. 選択した回答、正誤、回答時点のカテゴリ、回答日時を含むAttemptを保存する。
+7. 結果と、画面に必要な解説・根拠を返す。
+8. 画面に結果を表示する。
 
-  DELETE                  `/api/passages/:id`        Archive a passage
-                                                     rather than physically
-                                                     deleting learning
-                                                     history
+採点結果はサーバー側を正とする。ブラウザーから`isCorrect`を受け取らない。
 
-  POST                    `/api/attempts`            Submit an answer and
-                                                     save the result
+## 9. 学習状況の分析
 
-  GET                     `/api/attempts`            Get recent answer
-                                                     history
+MVPでは、保存した回答履歴と問題カテゴリから以下を計算する。
 
-  GET                     `/api/analytics/summary`   Get overall and
-                                                     category-level progress
-  --------------------------------------------------------------------------
+- 総回答数。
+- 正答数。
+- 全体の正答率。
+- カテゴリ別の回答数と正答率。
+- 最近の回答履歴。
 
-Keep endpoints small. For example, the attempt endpoint should accept a
-question ID and selected option ID; it should **not** trust a
-correctness value sent by the browser.
+初期段階では、分析用・苦手分野用のテーブルを別途設けない。ダッシュボードからのリクエスト時に集計する。将来、実際に性能が問題になった場合に、測定結果に基づいて最適化する。
 
-## 8. Answer submission flow
+## 10. 入力検証とエラー処理
 
-1.  The user chooses an option in the Vue page.
-2.  The page sends `questionId` and `selectedOptionId` to
-    `POST /api/attempts`.
-3.  The server validates that the question and option exist and that the
-    option belongs to that question.
-4.  The server reads the correct option from SQLite.
-5.  The server compares the selected option with the correct option.
-6.  The server saves an Attempt containing the selected answer,
-    correctness, category snapshot, and timestamp.
-7.  The server returns the result and the explanation/evidence needed by
-    the UI.
-8.  The UI displays the result.
+すべてのサーバーへの入力を検証する。最低限、以下を確認する。
 
-The server is the source of truth for grading. Never accept `isCorrect`
-from the browser.
+- 必須のテキスト項目が空でないこと。
+- 設問が指定された文章に所属すること。
+- 各設問にA〜Dの4つの選択肢があること。
+- 正答がちょうど1つであること。
+- 選択された選択肢が、回答対象の設問に所属すること。
+- 難易度とカテゴリが対応する値の集合に含まれること。または、ユーザー定義の文字列として受け入れると明示的に決めていること。
 
-## 9. Analytics
+適切なHTTPステータスコードと、役立つメッセージを返す。スタックトレースやDB内部の情報をブラウザーに公開しない。
 
-For the MVP, calculate analytics from saved attempts and question
-categories:
+## 11. テスト方針
 
--   Total attempts
--   Correct attempts
--   Overall accuracy
--   Attempts and accuracy by category
--   Recent attempts
+業務ルールのテストから始め、その後ブラウザーを使ったテストを追加する。
 
-No separate analytics or weakness table is needed initially. Aggregate
-the data when the dashboard requests it. If performance later becomes a
-real issue, optimize based on measurement.
+- **単体テスト:** 回答の比較・採点。
+- **単体テスト:** カテゴリ別正答率の計算。
+- **APIテスト:** 他の設問に所属する選択肢を拒否する。
+- **APIテスト:** 有効な回答履歴を保存する。
+- **E2Eテスト:** 小さな文章を登録し、設問に回答して結果を確認する。
+- **E2Eテスト:** 回答が履歴に表示され、ダッシュボードの集計にも反映されることを確認する。
 
-## 10. Validation and error handling
+## 12. 実装順序
 
-Validate all incoming server requests. At minimum:
+1つの機能を画面からDBまで通して動かす単位で、順に開発する。
 
--   Required text fields are not empty.
--   A question belongs to the specified passage.
--   Each question has exactly four options labelled A--D.
--   Exactly one option is marked correct.
--   The selected option belongs to the submitted question.
--   Difficulty and category values are from the supported set, or are
-    deliberately accepted as user-defined strings.
+1. Nuxtプロジェクトを作成し、ローカルで起動することを確認する。
+2. PrismaとSQLiteを設定し、最初のマイグレーションを作成する。
+3. サンプル文章1件と6問の設問を登録する。
+4. 文章取得用APIと演習画面を実装する。
+5. 回答送信とサーバー側の採点を実装する。
+6. 回答履歴を保存し、解説を表示する。
+7. 履歴画面を追加する。
+8. ダッシュボードの集計を追加する。
+9. 問題管理機能を追加する。
+10. テストを追加し、入力検証を改善する。
 
-Return useful HTTP status codes and messages. Do not expose stack traces
-or database internals to the browser.
+1回の指示でCodexにアプリ全体を作らせない。範囲を限定したタスクを1つずつ依頼し、変更内容を確認し、テストを実行してから次に進む。
 
-## 11. Testing strategy
+## 13. 将来の拡張候補
 
-Start with tests for business rules, then add browser-level tests.
+MVPが動作した後、以下を検討する。
 
--   Unit: answer comparison / grading.
--   Unit: category accuracy calculation.
--   API: reject an option that belongs to another question.
--   API: save a valid attempt.
--   E2E: register a small passage, answer a question, and see the
-    result.
--   E2E: verify that the attempt appears in history and dashboard
-    totals.
+- Reading and Use of Englishの他のPart。
+- ライティング、リスニング、スピーキングのモジュール。
+- AIによる演習問題生成や学習支援。
+- PDFを使った教材登録支援。
 
-## 12. Implementation order
-
-Build one complete vertical slice at a time:
-
-1.  Create the Nuxt project and confirm it runs locally.
-2.  Configure Prisma + SQLite and create the first migration.
-3.  Seed one sample passage with six questions.
-4.  Implement the passage-reading API and practice screen.
-5.  Implement answer submission and server-side grading.
-6.  Save attempts and show result explanations.
-7.  Add history.
-8.  Add dashboard aggregates.
-9.  Add question management.
-10. Add tests and improve validation.
-
-Do not ask Codex to build the whole application in one prompt. Give it
-one bounded task, inspect the changes, run tests, and then proceed.
-
-## 13. Future extension points
-
-When the MVP is working, possible next steps are:
-
--   More Reading and Use of English parts
--   Writing, Listening, and Speaking modules
--   AI-generated practice material or AI tutoring
--   PDF-assisted material registration
-
-Before adding each capability, define its user workflow and data
-requirements. Do not build generic interfaces or database tables for
-these future features in advance.
+各機能を追加する前に、利用の流れとデータ要件を定義する。将来の機能のために、汎用インターフェースやDBテーブルを先回りして作らない。
