@@ -147,16 +147,18 @@ Passage 1 ─────── * Question 1 ─────── * QuestionOpt
 
 ## 5. Prismaスキーマの草案
 
-以下は設計の出発点とする。最終的なマイグレーションは、インストールしたPrismaのバージョンに合わせて生成・検証する。
+以下のモデルをPrisma 7.10.1で実装している。接続URLはPrisma 7の設定形式に合わせて
+`prisma7.config.ts`で指定し、`server/utils/database-url.ts`でCLIとサーバーの参照先を統一する。
+標準のDBファイルは`prisma/dev.db`。生成クライアントはGit管理対象外とする。
 
 ``` prisma
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../server/generated/prisma"
 }
 
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
 }
 
 model Passage {
@@ -270,12 +272,14 @@ MVPでは以下の方針とする。
 
 ### 回答の送信
 
-1. `questionId`と`selectedOptionId`を受け取る。
-2. DBから設問と選択肢を取得する。
-3. 選択された選択肢が、その設問に所属することを検証する。
-4. サーバー側で正答と比較する。
-5. 選択したラベル、正誤、回答時点のカテゴリを含むAttemptを作成する。
-6. 正誤、解説、根拠、正答の選択肢をフロントエンドに返す。
+1. `passageId`と全問分の`answers: [{ questionId, selectedOptionId }]`を受け取る。
+2. 非アーカイブの文章・設問と選択肢を取得する。
+3. 全問の回答が過不足・重複なく含まれ、各選択肢がその設問に所属することを検証する。
+4. サーバー側で各問の正答と比較する。
+5. 1つのトランザクションで、各問につきAttemptを1件作成する（6問なら6件）。回答日時は共通とする。
+6. 途中で失敗した場合は全件取り消す。成功した場合だけ、合計正解数と各問の結果・解説・根拠・正答を返す。
+
+一括送信用の新しいテーブルは追加しない。既存のAttemptを使い、再回答は新しい行として追加する。
 
 ### ダッシュボードの集計
 

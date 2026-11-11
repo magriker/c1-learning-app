@@ -1,0 +1,27 @@
+# Dependencies and generated output
+node_modules/
+.nuxt/
+.nuxt-e2e/
+.output/
+.data/
+dist/
+coverage/
+test-results/
+playwright-report/
+server/generated/
+
+# Local configuration and learning records
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db

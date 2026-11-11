@@ -1,0 +1,43 @@
+{
+  "name": "c1-learning-app",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.22.1"
+  },
+  "scripts": {
+    "dev": "nuxt dev --host 127.0.0.1",
+    "build": "nuxt build",
+    "preview": "nuxt preview --host 127.0.0.1",
+    "postinstall": "prisma generate && nuxt prepare",
+    "typecheck": "nuxt typecheck",
+    "db:generate": "prisma generate",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:seed": "prisma db seed",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "nuxt": "4.6.4",
+    "vue": "3.5.45",
+    "vue-router": "5.4.0",
+    "@prisma/client": "7.10.1",
+    "@prisma/adapter-better-sqlite3": "7.10.1",
+    "dotenv": "17.2.3"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vue-tsc": "3.3.14",
+    "prisma": "7.10.1",
+    "tsx": "4.21.0",
+    "vitest": "5.1.0",
+    "@playwright/test": "1.65.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "@prisma/engines@7.10.1": true,
+    "prisma@7.10.1": true,
+    "better-sqlite3@12.11.1": true,
+    "esbuild@0.27.7": true
+  }
+}

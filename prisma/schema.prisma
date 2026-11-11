@@ -1,0 +1,69 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../server/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Passage {
+  id              String     @id @default(cuid())
+  title           String?
+  text            String
+  sourceType      String     @default("custom")
+  sourceTitle     String?
+  sourceReference String?
+  isArchived      Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  questions       Question[]
+}
+
+model Question {
+  id          String           @id @default(cuid())
+  passageId   String
+  order       Int
+  prompt      String
+  explanation String
+  evidence    String?
+  difficulty  String           @default("medium")
+  category    String
+  isArchived  Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  passage     Passage          @relation(fields: [passageId], references: [id], onDelete: Restrict)
+  options     QuestionOption[]
+  attempts    Attempt[]
+
+  @@unique([passageId, order])
+  @@index([passageId])
+  @@index([category])
+}
+
+model QuestionOption {
+  id         String   @id @default(cuid())
+  questionId String
+  label      String
+  text       String
+  order      Int
+  isCorrect  Boolean  @default(false)
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, label])
+  @@unique([questionId, order])
+}
+
+model Attempt {
+  id                  String   @id @default(cuid())
+  questionId          String
+  selectedOptionLabel String
+  isCorrect           Boolean
+  categorySnapshot    String
+  answeredAt          DateTime @default(now())
+  question            Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@index([questionId])
+  @@index([answeredAt])
+  @@index([categorySnapshot])
+}
