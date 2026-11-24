@@ -1,0 +1,179 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { PassageInput } from '../../shared/types/materials'
+import { makePassageInput } from '../helpers/material'
+
+async function fillMaterial(page: Page, input: PassageInput) {
+  await page.getByLabel('タイトル（任意）', { exact: true }).fill(input.title)
+  await page.getByLabel('本文（必須）', { exact: true }).fill(input.text)
+  await page.getByLabel('出典名（任意）', { exact: true }).fill(input.sourceTitle)
+  for (const [index, question] of input.questions.entries()) {
+    const section = page.locator(`#question-fields-${index + 1}`)
+    await section.getByLabel('設問文（必須）', { exact: true }).fill(question.prompt)
+    await section.getByLabel('カテゴリ（必須）', { exact: true }).selectOption(question.category)
+    for (const option of question.options) {
+      await section.getByLabel(`選択肢${option.label}（必須）`, { exact: true }).fill(option.text)
+    }
+    await section.getByLabel('正答（必須）', { exact: true }).selectOption(question.correctOptionLabel)
+    await section.getByLabel('解説（必須）', { exact: true }).fill(question.explanation)
+    await section.getByLabel('根拠（任意）', { exact: true }).fill(question.evidence)
+  }
+}
+
+async function waitForHydration(page: Page) {
+  await page.waitForFunction(() => {
+    const nuxtWindow = window as typeof window & { useNuxtApp?: () => { isHydrating: boolean } }
+    return nuxtWindow.useNuxtApp && !nuxtWindow.useNuxtApp().isHydrating
+  })
+}
+
+test('register in the form, solve, review history and archive without deleting records', async ({ page, request }) => {
+  test.setTimeout(60000)
+  const input = makePassageInput(`Form material ${Date.now()}`)
+  const before = await (await request.get('/api/analytics/summary')).json()
+  let createdId = ''
+  let posts = 0
+  const browserErrors: string[] = []
+  page.on('pageerror', error => browserErrors.push(error.message))
+  await page.route('**/api/passages', async (route) => {
+    if (route.request().method() === 'POST') {
+      posts++
+      await new Promise(resolve => setTimeout(resolve, 300))
+    }
+    await route.continue()
+  })
+  try {
+    await page.goto('/')
+    await page.getByRole('link', { name: '教材を管理する →' }).click()
+    await page.getByRole('link', { name: '新しい教材を登録する →' }).click()
+    await expect(page.getByRole('heading', { name: '教材の新規登録', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '教材を登録する', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('本文を入力してください。')
+    expect(posts).toBe(0)
+    await fillMaterial(page, input)
+    const responsePromise = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/passages')
+    await page.getByRole('button', { name: '教材を登録する', exact: true }).click()
+    await expect(page.getByRole('button', { name: '登録中…' })).toBeDisabled()
+    await page.locator('form').evaluate(form => (form as HTMLFormElement).requestSubmit())
+    const response = await responsePromise
+    expect(response.status()).toBe(201)
+    createdId = (await response.json()).id
+    await expect(page.getByRole('heading', { name: '教材を登録しました', exact: true })).toBeVisible()
+    expect(posts).toBe(1)
+    const practice = await (await request.get(`/api/passages/${createdId}`)).json()
+    expect(JSON.stringify(practice)).not.toMatch(/"(?:isCorrect|explanation|evidence)"\s*:/)
+    await page.getByRole('link', { name: '登録した教材を解く →' }).click()
+    await expect(page.getByRole('heading', { level: 3 })).toHaveCount(6)
+    for (let index = 0; index < 6; index++) {
+      await page.locator('.questions > li').nth(index).getByRole('radio').nth(1).check()
+    }
+    await page.getByRole('button', { name: '6問まとめて回答する' }).click()
+    await expect(page.getByRole('heading', { name: '採点結果：6問中6問正解' })).toBeVisible()
+    await page.getByRole('link', { name: '回答履歴を見る →' }).click()
+    await expect(page.locator('.history-entry').filter({ hasText: input.title })).toHaveCount(6)
+    await page.getByRole('link', { name: '← ホーム・成績' }).click()
+    await expect(page.getByTestId('total-attempts')).toHaveText(`${before.totalAttempts + 6}件`)
+    await page.getByRole('link', { name: '教材を管理する →' }).click()
+    const row = page.locator('.managed-passage').filter({ hasText: input.title })
+    await row.getByRole('button', { name: 'アーカイブする', exact: true }).click()
+    await row.getByRole('button', { name: 'キャンセル', exact: true }).click()
+    expect((await request.get(`/api/passages/${createdId}`)).status()).toBe(200)
+    await row.getByRole('button', { name: 'アーカイブする', exact: true }).click()
+    await row.getByRole('button', { name: 'アーカイブを確定する', exact: true }).click()
+    await expect(row).toContainText('アーカイブ済み')
+    await expect(row.getByRole('link', { name: 'この教材を解く →' })).toHaveCount(0)
+    expect((await request.get(`/api/passages/${createdId}`)).status()).toBe(404)
+    const history = await (await request.get('/api/attempts')).json()
+    expect(history.entries.filter((entry: { passageId: string, isArchived: boolean }) => entry.passageId === createdId && entry.isArchived)).toHaveLength(6)
+    expect((await (await request.get('/api/analytics/summary')).json()).totalAttempts).toBe(before.totalAttempts + 6)
+    await page.reload()
+    await expect(row).toContainText('アーカイブ済み')
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await page.screenshot({ path: 'test-results/material-management.png', fullPage: true })
+    expect(browserErrors).toEqual([])
+  } finally {
+    if (createdId) await request.delete(`/api/passages/${createdId}`)
+  }
+})
+
+test('a failed registration retains input and permits retry without automatic resubmission', async ({ page }) => {
+  test.setTimeout(60000)
+  let posts = 0
+  await page.goto('/questions/new')
+  const input = makePassageInput('Retained draft')
+  await fillMaterial(page, input)
+  await page.route('**/api/passages', async (route) => {
+    posts++
+    await route.fulfill({ status: 500, json: { statusCode: 500 } })
+  })
+  await page.getByRole('button', { name: '教材を登録する', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('教材の登録を確認できませんでした。')
+  await expect(page.getByLabel('タイトル（任意）', { exact: true })).toHaveValue(input.title)
+  await expect(page.getByLabel('本文（必須）', { exact: true })).toHaveValue(input.text)
+  expect(posts).toBe(1)
+  await page.unroute('**/api/passages')
+  await page.route('**/api/passages', route => route.fulfill({ status: 201, json: { id: 'mock-created', title: input.title } }))
+  await page.getByRole('button', { name: '教材を登録する', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '教材を登録しました', exact: true })).toBeVisible()
+})
+
+test('registration API validates on the server and supports archived management metadata', async ({ request }) => {
+  const before = await (await request.get('/api/management/passages')).json()
+  const input = makePassageInput('API material')
+  const invalid = structuredClone(input)
+  invalid.questions[5]!.correctOptionLabel = ''
+  const invalidResponse = await request.post('/api/passages', { data: invalid })
+  expect(invalidResponse.status()).toBe(400)
+  expect((await invalidResponse.json()).data.fieldErrors['questions.5.correctOptionLabel']).toBeTruthy()
+  expect((await (await request.get('/api/management/passages')).json()).length).toBe(before.length)
+  const response = await request.post('/api/passages', { data: input })
+  expect(response.status()).toBe(201)
+  const created = await response.json()
+  try {
+    expect(Object.keys(created).sort()).toEqual(['id', 'title'])
+    expect((await request.delete(`/api/passages/${created.id}`)).status()).toBe(200)
+    expect((await request.delete(`/api/passages/${created.id}`)).status()).toBe(200)
+    const list = await (await request.get('/api/management/passages')).json()
+    expect(list.find((row: { id: string }) => row.id === created.id)).toMatchObject({ isArchived: true, questionCount: 6 })
+    expect(JSON.stringify(list)).not.toMatch(/"(?:isCorrect|explanation|evidence)"\s*:/)
+    const practiceList = await (await request.get('/api/passages')).json()
+    expect(practiceList.some((row: { id: string }) => row.id === created.id)).toBe(false)
+    expect((await request.delete('/api/passages/does-not-exist')).status()).toBe(404)
+  } finally {
+    await request.delete(`/api/passages/${created.id}`)
+  }
+})
+
+test('management handles failed archive requests and can retry', async ({ page, request }) => {
+  const input = makePassageInput('Archive retry material')
+  const created = await (await request.post('/api/passages', { data: input })).json()
+  try {
+    await page.goto('/questions')
+    const row = page.locator('.managed-passage').filter({ hasText: input.title })
+    await page.route(`**/api/passages/${created.id}`, route => route.fulfill({ status: 500, json: { statusCode: 500 } }))
+    await row.getByRole('button', { name: 'アーカイブする', exact: true }).click()
+    await row.getByRole('button', { name: 'アーカイブを確定する', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('アーカイブの完了を確認できませんでした。')
+    await expect(row).toContainText('利用可能')
+    await page.unroute(`**/api/passages/${created.id}`)
+    await row.getByRole('button', { name: 'アーカイブを確定する', exact: true }).click()
+    await expect(row).toContainText('アーカイブ済み')
+  } finally { await request.delete(`/api/passages/${created.id}`) }
+})
+
+test('management displays an empty state and retries list failures', async ({ page }) => {
+  await page.route('**/api/management/passages', route => route.fulfill({ json: [] }))
+  await page.goto('/reading')
+  await waitForHydration(page)
+  await page.getByRole('link', { name: '← ホーム', exact: true }).click()
+  await page.getByRole('link', { name: '教材を管理する →' }).click()
+  await expect(page.getByText('まだ教材がありません。新しい教材を登録してください。', { exact: true })).toBeVisible()
+  await page.unroute('**/api/management/passages')
+  await page.getByRole('link', { name: '← ホーム', exact: true }).click()
+  await page.route('**/api/management/passages', route => route.fulfill({ status: 500, json: { statusCode: 500 } }))
+  await page.getByRole('link', { name: '教材を管理する →' }).click()
+  await expect(page.getByRole('alert')).toContainText('管理用の教材一覧を読み込めませんでした。')
+  await page.unroute('**/api/management/passages')
+  await page.getByRole('button', { name: '再読み込み' }).click()
+  await expect(page.locator('.managed-passage').first()).toBeVisible()
+})

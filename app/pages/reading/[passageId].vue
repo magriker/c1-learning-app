@@ -76,6 +76,10 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
         <h2>採点結果：{{ result.totalQuestions }}問中{{ result.correctCount }}問正解</h2>
         <p>回答を保存しました。各問題の正答・解説・根拠を確認しましょう。</p>
         <button type="button" @click="restartPractice">もう一度解く</button>
+        <nav class="page-links" aria-label="結果を振り返る">
+          <NuxtLink to="/history">回答履歴を見る →</NuxtLink>
+          <NuxtLink to="/">成績を確認する →</NuxtLink>
+        </nav>
       </div>
       <p v-else>すべての問題を選択してから、最後にまとめて回答してください。</p>
       <div class="reading-layout">
