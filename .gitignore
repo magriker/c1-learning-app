@@ -2,6 +2,7 @@
 node_modules/
 .nuxt/
 .nuxt-e2e/
+.nuxt-build-check/
 .output/
 .data/
 dist/

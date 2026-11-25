@@ -1,0 +1,140 @@
+import OpenAI from 'openai'
+import { describe, expect, it, vi } from 'vitest'
+import { generatePassageDraft, generationMaxOutputTokens, generationModel } from '../../server/services/generation'
+import { categoryLabels } from '../../shared/utils/learning'
+import { makePassageInput } from '../helpers/material'
+
+function validOutput() {
+  const draft = makePassageInput('An original generated title')
+  const paragraph = Array.from({ length: 10 }, () => 'The library welcomes people who want to learn a new skill.').join(' ')
+  return {
+    title: draft.title,
+    paragraphs: Array.from({ length: 6 }, (_, index) => `${paragraph} Paragraph ${index + 1}.`),
+    questions: draft.questions.map(({ evidence: _evidence, ...question }, index) => ({
+      ...question, category: Object.keys(categoryLabels)[index]!, evidenceParagraph: index + 1,
+    })),
+  }
+}
+
+const responseFor = (body: unknown) => ({ status: 'completed' as const, output_text: JSON.stringify(body) })
+
+describe('GPT-6 Luna passage generation', () => {
+  it('uses the requested canonical model, a bounded nonstored request and a validated draft', async () => {
+    const raw = { ...validOutput(), sourceType: 'official', sourceTitle: 'Claimed official material' }
+    const createResponse = vi.fn(async () => responseFor(raw))
+    const result = await generatePassageDraft({ topic: '  Urban green spaces  ', model: 'another-model' }, { apiKey: 'private-test-key', createResponse })
+    const request = createResponse.mock.calls[0]!
+    expect(request).toHaveLength(1)
+    expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'gpt-6-luna', input: JSON.stringify({ topic: 'Urban green spaces' }),
+      max_output_tokens: generationMaxOutputTokens, store: false,
+      text: { format: expect.objectContaining({ type: 'json_schema', strict: true }) },
+    }))
+    expect(JSON.stringify(createResponse.mock.calls)).not.toContain('private-test-key')
+    expect(result.model).toBe(generationModel)
+    expect(result.draft.questions).toHaveLength(6)
+    expect(result.draft.sourceType).toBe('custom')
+    expect(result.draft.sourceTitle).toBe('AI生成教材（GPT-6 Luna）')
+  })
+
+  it('extracts actual paragraph text even if the model supplies a paraphrased or altered quote', async () => {
+    const raw = validOutput()
+    raw.paragraphs[0] = raw.paragraphs[0]!.replace('library welcomes', 'library’s staff welcome')
+    const response = {
+      ...raw,
+      questions: raw.questions.map(question => ({ ...question, evidence: '“A separately generated quote that does not exactly match.”' })),
+    }
+    const result = await generatePassageDraft({ topic: '歴史' }, { apiKey: 'test-key', createResponse: async () => responseFor(response) })
+    expect(result.draft.text).toBe(raw.paragraphs.join('\n\n'))
+    result.draft.questions.forEach((question, index) => {
+      expect(question.evidence).toBe(raw.paragraphs[index])
+      expect(result.draft.text).toContain(question.evidence)
+      expect(question.evidence).not.toContain('separately generated quote')
+    })
+  })
+
+  it('rejects invalid topics or missing configuration without making a provider request', async () => {
+    const createResponse = vi.fn(async () => responseFor(validOutput()))
+    for (const body of [null, {}, { topic: '' }, { topic: '   ' }, { topic: 123 }, { topic: 'a'.repeat(201) }]) {
+      await expect(generatePassageDraft(body, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ statusCode: 400 })
+    }
+    await expect(generatePassageDraft({ topic: 'Environment' }, { apiKey: '', createResponse })).rejects.toMatchObject({ statusCode: 503 })
+    expect(createResponse).not.toHaveBeenCalled()
+  })
+
+  it('rejects incomplete responses, refusal/empty text, and invalid JSON', async () => {
+    await expect(generatePassageDraft({ topic: 'Environment' }, {
+      apiKey: 'test-key', createResponse: async () => ({ status: 'incomplete', output_text: '{', incomplete_details: { reason: 'max_output_tokens' } }),
+    })).rejects.toMatchObject({ statusCode: 502, code: 'INCOMPLETE_RESPONSE', diagnostics: { reason: 'max_output_tokens' } })
+    await expect(generatePassageDraft({ topic: 'Environment' }, {
+      apiKey: 'test-key', createResponse: async () => ({ status: 'completed', output_text: '' }),
+    })).rejects.toMatchObject({ statusCode: 422 })
+    await expect(generatePassageDraft({ topic: 'Environment' }, {
+      apiKey: 'test-key', createResponse: async () => ({ status: 'completed', output_text: 'not JSON' }),
+    })).rejects.toMatchObject({ statusCode: 502 })
+  })
+
+  it('rejects malformed material, wrong length, missing coverage, invalid references and duplicate choices', async () => {
+    const invalid = []
+    const short = validOutput(); short.paragraphs.fill('Too short.'); invalid.push(short)
+    const missing = validOutput(); missing.questions.pop(); invalid.push(missing)
+    const repeatedCategory = validOutput(); repeatedCategory.questions[0]!.category = repeatedCategory.questions[1]!.category; invalid.push(repeatedCategory)
+    const wrongEvidence = validOutput(); wrongEvidence.questions[0]!.evidenceParagraph = 99; invalid.push(wrongEvidence)
+    const duplicate = validOutput(); duplicate.questions[0]!.options[1]!.text = duplicate.questions[0]!.options[0]!.text; invalid.push(duplicate)
+    const wrongAnswer = validOutput(); wrongAnswer.questions[0]!.correctOptionLabel = 'E'; invalid.push(wrongAnswer)
+    for (const body of [null, [], {}, ...invalid]) {
+      await expect(generatePassageDraft({ topic: 'Environment' }, {
+        apiKey: 'test-key', createResponse: async () => responseFor(body),
+      })).rejects.toMatchObject({ statusCode: 502 })
+    }
+  })
+
+  it('distinguishes duplicate choices from invalid evidence references without including content in diagnostics', async () => {
+    const duplicate = validOutput()
+    duplicate.questions[2]!.options[1]!.text = duplicate.questions[2]!.options[0]!.text
+    await expect(generatePassageDraft({ topic: '歴史' }, { apiKey: 'test-key', createResponse: async () => responseFor(duplicate) }))
+      .rejects.toMatchObject({ code: 'DUPLICATE_OPTIONS', diagnostics: { question: 3 }, message: expect.stringContaining('設問3の選択肢') })
+    for (const reference of [0, 7, 1.5]) {
+      const invalid = validOutput()
+      invalid.questions[4]!.evidenceParagraph = reference
+      await expect(generatePassageDraft({ topic: '歴史' }, { apiKey: 'test-key', createResponse: async () => responseFor(invalid) }))
+        .rejects.toMatchObject({ code: 'INVALID_EVIDENCE_REFERENCE', diagnostics: { question: 5 }, message: expect.stringContaining('設問5の根拠') })
+    }
+  })
+
+  it('sanitizes provider failures and never exposes the raw message or key', async () => {
+    const secret = 'SECRET-KEY-AND-PRIVATE-PROVIDER-DETAILS'
+    const cases = [
+      { error: new OpenAI.AuthenticationError(401, {}, secret, new Headers()), status: 503 },
+      { error: new OpenAI.PermissionDeniedError(403, {}, secret, new Headers()), status: 503 },
+      { error: new OpenAI.NotFoundError(404, {}, secret, new Headers()), status: 503 },
+      { error: new OpenAI.RateLimitError(429, {}, secret, new Headers()), status: 429 },
+      { error: new OpenAI.BadRequestError(400, { message: secret }, secret, new Headers()), status: 502 },
+      { error: new OpenAI.APIConnectionTimeoutError({ message: secret }), status: 504 },
+      { error: new Error(secret), status: 502 },
+    ]
+    for (const testCase of cases) {
+      try {
+        await generatePassageDraft({ topic: 'Environment' }, { apiKey: secret, createResponse: async () => { throw testCase.error } })
+        throw new Error('Expected generation failure')
+      } catch (error) {
+        expect(error).toMatchObject({ statusCode: testCase.status })
+        expect(String(error)).not.toContain(secret)
+        expect(JSON.stringify(error)).not.toContain(secret)
+      }
+    }
+  })
+
+  it('allows only one active call and releases the lock after completion or failure', async () => {
+    let resolveResponse!: (response: ReturnType<typeof responseFor>) => void
+    const active = generatePassageDraft({ topic: 'Environment' }, {
+      apiKey: 'test-key', createResponse: () => new Promise(resolve => { resolveResponse = resolve }),
+    })
+    const second = vi.fn(async () => responseFor(validOutput()))
+    await expect(generatePassageDraft({ topic: 'Another theme' }, { apiKey: 'test-key', createResponse: second })).rejects.toMatchObject({ statusCode: 409 })
+    expect(second).not.toHaveBeenCalled()
+    resolveResponse(responseFor(validOutput()))
+    await active
+    await expect(generatePassageDraft({ topic: 'Environment' }, { apiKey: 'test-key', createResponse: second })).resolves.toHaveProperty('draft')
+  })
+})

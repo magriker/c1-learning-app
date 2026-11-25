@@ -1,0 +1,98 @@
+import { createHash } from 'node:crypto'
+import type { PrismaClient } from '../generated/prisma/client'
+import type { VocabularyDetail, VocabularyPreview } from '../../shared/types/vocabulary'
+import { vocabularyLimits } from '../../shared/types/vocabulary'
+import { isVocabularyExplanation, isVocabularyGeneral, normalizeVocabularyTerm } from '../../shared/utils/vocabulary'
+import { getPrisma } from '../utils/prisma'
+
+export class VocabularyError extends Error {
+  constructor(public statusCode: number, message: string, public code = 'INVALID_VOCABULARY') { super(message) }
+}
+
+export async function resolveVocabularyInput(body: unknown, prisma: PrismaClient) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new VocabularyError(400, '単語・表現を入力してください。')
+  const input = body as Record<string, unknown>
+  if (typeof input.term !== 'string' || !input.term.trim() || input.term.length > vocabularyLimits.term
+    || input.term.trim().split(/\s+/).length > 10 || /[\x00-\x1f]/.test(input.term)) {
+    throw new VocabularyError(400, '単語・短い表現を100文字・10語以内で入力してください。')
+  }
+  const term = input.term.trim().replace(/\s+/g, ' ')
+  let text = '', passageId: string | null = null, sourceTitle: string | null = null
+  let isArchived = false
+  let paragraphIndex: number | null = null, startOffset: number | null = null, endOffset: number | null = null
+  if (input.passageId !== undefined) {
+    if (typeof input.passageId !== 'string' || !input.passageId || input.passageId.length > 100
+      || !Number.isInteger(input.paragraphIndex) || !Number.isInteger(input.startOffset) || !Number.isInteger(input.endOffset)) {
+      throw new VocabularyError(400, '本文の単語・表現を選び直してください。')
+    }
+    const passage = await prisma.passage.findUnique({ where: { id: input.passageId }, select: { id: true, title: true, text: true, isArchived: true } })
+    if (!passage) throw new VocabularyError(404, '出典の教材が見つかりません。')
+    paragraphIndex = input.paragraphIndex as number
+    startOffset = input.startOffset as number; endOffset = input.endOffset as number
+    const paragraph = passage.text.split(/\n\s*\n/)[paragraphIndex]
+    if (paragraphIndex < 0 || !paragraph || startOffset < 0 || endOffset <= startOffset || endOffset > paragraph.length
+      || normalizeVocabularyTerm(paragraph.slice(startOffset, endOffset)) !== normalizeVocabularyTerm(term)) {
+      throw new VocabularyError(400, '選択した文字と教材の本文が一致しません。選び直してください。')
+    }
+    text = paragraph; passageId = passage.id; sourceTitle = passage.title || 'タイトルなしの教材'
+    isArchived = passage.isArchived
+  } else {
+    if (input.paragraphIndex !== undefined || input.startOffset !== undefined || input.endOffset !== undefined) throw new VocabularyError(400, '出典の指定が不正です。')
+    if (input.contextText !== undefined && typeof input.contextText !== 'string') throw new VocabularyError(400, '前後の英文を文字列で入力してください。')
+    text = typeof input.contextText === 'string' ? input.contextText.trim() : ''
+    if (text && !normalizeVocabularyTerm(text).includes(normalizeVocabularyTerm(term))) {
+      throw new VocabularyError(400, '前後の英文に、入力した単語・表現を含めてください。')
+    }
+  }
+  if (text.length > vocabularyLimits.context) throw new VocabularyError(400, '前後の英文は6000文字以内にしてください。')
+  const source = { text, passageId, sourceTitle, paragraphIndex, startOffset, endOffset }
+  const contextKey = createHash('sha256').update(JSON.stringify([passageId, paragraphIndex, startOffset, endOffset, text])).digest('hex')
+  return { term, normalizedTerm: normalizeVocabularyTerm(term), source, contextKey, isArchived }
+}
+
+export async function getVocabularyDetail(id: string, prisma: PrismaClient = getPrisma()): Promise<VocabularyDetail | null> {
+  const word = await prisma.vocabularyWord.findUnique({ where: { id }, include: { contexts: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { passage: { select: { isArchived: true } } } } } })
+  if (!word) return null
+  return {
+    id: word.id, term: word.term, general: word.generalJson ? JSON.parse(word.generalJson) : null, model: word.model,
+    contexts: word.contexts.map(context => ({
+      id: context.id, text: context.text, passageId: context.passageId, sourceTitle: context.sourceTitle,
+      paragraphIndex: context.paragraphIndex, startOffset: context.startOffset, endOffset: context.endOffset,
+      isArchived: context.passage?.isArchived || false,
+      explanation: context.explanationJson ? JSON.parse(context.explanationJson) : null,
+    })),
+  }
+}
+
+export async function listVocabulary(prisma: PrismaClient = getPrisma()) {
+  const words = await prisma.vocabularyWord.findMany({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: {
+    id: true, term: true, generalJson: true, _count: { select: { contexts: true } },
+  } })
+  return words.map(word => ({ id: word.id, term: word.term, meaning: word.generalJson ? (JSON.parse(word.generalJson) as VocabularyPreview['general'])?.senses[0]?.meaning || '' : '', contextCount: word._count.contexts }))
+}
+
+export async function saveVocabulary(body: unknown, prisma: PrismaClient = getPrisma()) {
+  const input = await resolveVocabularyInput(body, prisma)
+  const payload = body as Record<string, unknown>
+  const general = payload.general ?? null, explanation = payload.explanation ?? null
+  if ((general !== null && !isVocabularyGeneral(general)) || (explanation !== null && (!input.source.text || !isVocabularyExplanation(explanation)))) {
+    throw new VocabularyError(400, '解説の形式が不正です。もう一度解説を取得してください。')
+  }
+  const id = await prisma.$transaction(async tx => {
+    const word = await tx.vocabularyWord.upsert({
+      where: { normalizedTerm: input.normalizedTerm }, update: {},
+      create: { term: input.term, normalizedTerm: input.normalizedTerm, generalJson: general ? JSON.stringify(general) : null, model: general ? 'gpt-6-luna' : null },
+    })
+    // Preserve an existing shared explanation; only fill missing content on a retry.
+    if (general && !word.generalJson) await tx.vocabularyWord.update({ where: { id: word.id }, data: { generalJson: JSON.stringify(general), model: 'gpt-6-luna' } })
+    if (input.source.text) {
+      await tx.vocabularyContext.upsert({
+        where: { wordId_contextKey: { wordId: word.id, contextKey: input.contextKey } },
+        update: explanation ? { explanationJson: JSON.stringify(explanation), model: 'gpt-6-luna' } : {},
+        create: { wordId: word.id, contextKey: input.contextKey, ...input.source, explanationJson: explanation ? JSON.stringify(explanation) : null, model: explanation ? 'gpt-6-luna' : null },
+      })
+    }
+    return word.id
+  })
+  return (await getVocabularyDetail(id, prisma))!
+}

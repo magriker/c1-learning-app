@@ -20,6 +20,7 @@ const { data: summary, status, error, refresh } = await useFetch('/api/analytics
     <nav class="page-links" aria-label="学習メニュー">
       <NuxtLink to="/questions">教材を管理する →</NuxtLink>
       <NuxtLink to="/history">回答履歴を見る →</NuxtLink>
+      <NuxtLink to="/vocabulary">単語帳を見る →</NuxtLink>
     </nav>
     <p v-if="status === 'pending'" role="status">成績を読み込んでいます…</p>
     <div v-else-if="error" class="card error" role="alert">

@@ -11,7 +11,7 @@ const server = spawn(process.execPath, [
   resolve('node_modules/nuxt/bin/nuxt.mjs'), 'dev', '--host', '127.0.0.1', '--port', '3210', '--no-fork',
 ], {
   env: {
-    ...process.env, DATABASE_URL: database.url,
+    ...process.env, DATABASE_URL: database.url, OPENAI_API_KEY: '',
     NUXT_IGNORE_LOCK: '1', NUXT_BUILD_DIR: '.nuxt-e2e',
   },
   stdio: 'inherit',

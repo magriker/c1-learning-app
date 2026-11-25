@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CreatedPassage } from '#shared/types/materials'
+import { generationTopicMaxLength, type GeneratedPassageDraft } from '#shared/types/generation'
 import { categoryLabels } from '#shared/utils/learning'
 import { difficultyLabels, emptyPassageInput, fieldLimits, optionLabels, sourceLabels, validatePassageInput } from '#shared/utils/passage-input'
 
@@ -13,10 +14,54 @@ const saveError = ref('')
 const errorSummary = ref<HTMLElement | null>(null)
 const successSummary = ref<HTMLElement | null>(null)
 const created = ref<CreatedPassage | null>(null)
+const topic = ref('')
+const generating = ref(false)
+const topicError = ref('')
+const generationError = ref('')
+const generationNotice = ref<HTMLElement | null>(null)
+const generatedNotice = ref(false)
+const pendingGenerated = ref<GeneratedPassageDraft | null>(null)
+const hasInput = computed(() => !!(draft.value.title.trim() || draft.value.text.trim() || draft.value.sourceTitle.trim()
+  || draft.value.sourceReference.trim() || draft.value.sourceType !== 'custom' || draft.value.questions.some(question => question.prompt.trim()
+    || question.category || question.difficulty !== 'medium' || question.correctOptionLabel || question.explanation.trim() || question.evidence.trim()
+    || question.options.some(option => option.text.trim()))))
 const fieldId = (path: string) => `field-${path.replaceAll('.', '-')}`
 
+async function applyGenerated(result: GeneratedPassageDraft) {
+  draft.value = result.draft
+  pendingGenerated.value = null
+  errors.value = {}
+  saveError.value = ''
+  generatedNotice.value = true
+  await nextTick()
+  generationNotice.value?.focus()
+}
+
+async function generate() {
+  if (!ready.value || saving.value || generating.value || created.value || pendingGenerated.value) return
+  topicError.value = ''
+  generationError.value = ''
+  if (!topic.value.trim() || topic.value.trim().length > generationTopicMaxLength) {
+    topicError.value = `テーマを1〜${generationTopicMaxLength}文字で入力してください。`
+    return
+  }
+  generating.value = true
+  try {
+    const result = await $fetch<GeneratedPassageDraft>('/api/generation/passages', {
+      method: 'POST', retry: 0, timeout: 100000, body: { topic: topic.value.trim() },
+    })
+    if (hasInput.value) pendingGenerated.value = result
+    else await applyGenerated(result)
+  } catch (error: unknown) {
+    const failure = error as { data?: { data?: { message?: string } } }
+    generationError.value = failure.data?.data?.message || '教材を生成できませんでした。入力を残したまま、時間をおいて再度お試しください。'
+  } finally {
+    generating.value = false
+  }
+}
+
 async function save() {
-  if (!ready.value || saving.value || created.value) return
+  if (!ready.value || saving.value || generating.value || pendingGenerated.value || created.value) return
   saveError.value = ''
   errors.value = {}
   const validation = validatePassageInput(draft.value)
@@ -48,6 +93,26 @@ async function save() {
     <NuxtLink to="/questions">← 教材管理</NuxtLink>
     <h1>教材の新規登録</h1>
     <p>本文と6問の設問をまとめて登録します。各問の選択肢はA〜Dの4つです。</p>
+    <section v-if="!created" aria-labelledby="generation-heading" :aria-busy="generating">
+      <h2 id="generation-heading">AIで教材の下書きを作る</h2>
+      <p>テーマからC1向けの英文と6問を作ります。例：都市の緑化、働き方、心理学。</p>
+      <p class="muted">生成時はテーマをOpenAIへ送信し、API利用料が発生します。下書きは内容を確認してから登録してください。</p>
+      <fieldset :disabled="!ready || saving || generating || !!pendingGenerated">
+        <MaterialTextField id="generation-topic" v-model="topic" label="テーマ" required :max-length="generationTopicMaxLength" :error="topicError" />
+        <button type="button" :disabled="!ready || saving || generating || !!pendingGenerated" @click="generate">{{ generating ? '生成中…' : 'テーマから教材を生成する' }}</button>
+      </fieldset>
+      <p v-if="generating" role="status">本文・6問・解説を生成しています。完了までこのままお待ちください。</p>
+      <p v-if="generationError" class="error" role="alert">{{ generationError }}</p>
+      <div v-if="pendingGenerated" class="archive-confirmation" role="status">
+        <p>すでに入力した内容があります。生成結果で置き換えますか？</p>
+        <button type="button" @click="applyGenerated(pendingGenerated)">生成結果で置き換える</button>
+        <button type="button" @click="pendingGenerated = null">今の入力を残す</button>
+      </div>
+      <div v-if="generatedNotice" ref="generationNotice" tabindex="-1" class="card result-summary" role="status">
+        <h3>生成した下書きを読み込みました</h3>
+        <p>本文・正答・解説・根拠を確認し、必要な箇所を修正してから、末尾の「教材を登録する」を押してください。</p>
+      </div>
+    </section>
     <nav class="page-links" aria-label="入力項目へ移動">
       <a href="#passage-fields">本文・出典</a>
       <a v-for="index in 6" :key="index" :href="`#question-fields-${index}`">設問{{ index }}</a>
@@ -66,7 +131,7 @@ async function save() {
       <ul><li v-for="(message, path) in errors" :key="path"><a :href="`#${fieldId(String(path))}`">{{ message }}</a></li></ul>
     </div>
     <form novalidate :aria-busy="saving" @submit.prevent="save">
-      <fieldset :disabled="!ready || saving || !!created">
+      <fieldset :disabled="!ready || saving || generating || !!pendingGenerated || !!created">
         <section id="passage-fields" aria-labelledby="passage-fields-heading">
           <h2 id="passage-fields-heading">本文・出典</h2>
           <MaterialTextField id="field-title" v-model="draft.title" label="タイトル" :max-length="fieldLimits.title" :error="errors.title" />
@@ -115,7 +180,7 @@ async function save() {
         </section>
         <div class="submission-panel">
           <p>本文と6問の入力が終わったら登録してください。</p>
-          <button type="submit" :disabled="!ready || saving || !!created">{{ saving ? '登録中…' : '教材を登録する' }}</button>
+          <button type="submit" :disabled="!ready || saving || generating || !!pendingGenerated || !!created">{{ saving ? '登録中…' : '教材を登録する' }}</button>
         </div>
       </fieldset>
     </form>

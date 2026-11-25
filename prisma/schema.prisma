@@ -18,6 +18,7 @@ model Passage {
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
   questions       Question[]
+  vocabularyContexts VocabularyContext[]
 }
 
 model Question {
@@ -66,4 +67,35 @@ model Attempt {
   @@index([questionId])
   @@index([answeredAt])
   @@index([categorySnapshot])
+}
+
+model VocabularyWord {
+  id          String @id @default(cuid())
+  term        String
+  normalizedTerm String @unique
+  generalJson String?
+  model       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  contexts    VocabularyContext[]
+}
+
+model VocabularyContext {
+  id          String @id @default(cuid())
+  wordId      String
+  contextKey  String
+  text        String
+  explanationJson String?
+  model       String?
+  passageId   String?
+  sourceTitle String?
+  paragraphIndex Int?
+  startOffset Int?
+  endOffset   Int?
+  createdAt   DateTime @default(now())
+  word        VocabularyWord @relation(fields: [wordId], references: [id], onDelete: Restrict)
+  passage     Passage? @relation(fields: [passageId], references: [id], onDelete: Restrict)
+
+  @@unique([wordId, contextKey])
+  @@index([passageId])
 }

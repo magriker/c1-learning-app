@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { SubmissionResult } from '#shared/types/attempts'
+import type { VocabularyInput } from '#shared/types/vocabulary'
+import { vocabularyLimits } from '#shared/types/vocabulary'
 
 definePageMeta({ key: route => route.path })
 const route = useRoute()
@@ -21,6 +23,62 @@ const resultsById = computed(() => Object.fromEntries(result.value?.results.map(
 const questionsWithResults = computed(() => passage.value?.questions.map(question => ({
   ...question, result: resultsById.value[question.id],
 })) || [])
+
+const article = ref<HTMLElement | null>(null)
+const selectionInput = ref<VocabularyInput | null>(null)
+const selectionError = ref('')
+const lookupInput = ref<VocabularyInput | null>(null)
+const lookupVersion = ref(0)
+const lookupBusy = ref(false)
+const showVocabulary = ref(false)
+const questionPane = ref<HTMLElement | null>(null)
+const vocabularyPane = ref<HTMLElement | null>(null)
+let questionScroll = 0
+let selectingWithPointer = false
+
+function captureSelection() {
+  if (selectingWithPointer) return
+  const selection = window.getSelection()
+  if (!article.value || !selection?.rangeCount || selection.isCollapsed) return
+  const range = selection.getRangeAt(0)
+  if (!article.value.contains(range.startContainer) || !article.value.contains(range.endContainer)) return
+  selectionInput.value = null; selectionError.value = ''
+  const startElement = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer as Element
+  const paragraph = startElement?.closest<HTMLElement>('p[data-paragraph]')
+  if (!paragraph || !paragraph.contains(range.endContainer)) { selectionError.value = '同じ段落の中で、単語や短い表現を選択してください。'; return }
+  const selected = range.toString(), term = selected.trim().replace(/\s+/g, ' ')
+  if (!term || term.length > vocabularyLimits.term || term.split(/\s+/).length > 10) { selectionError.value = '100文字・10語以内の単語や表現を選択してください。'; return }
+  const prefix = document.createRange()
+  prefix.selectNodeContents(paragraph); prefix.setEnd(range.startContainer, range.startOffset)
+  const startOffset = prefix.toString().length + selected.length - selected.trimStart().length
+  selectionInput.value = {
+    term, passageId: passage.value!.id, paragraphIndex: Number(paragraph.dataset.paragraph),
+    startOffset, endOffset: startOffset + selected.trim().length,
+  }
+}
+function finishPointerSelection() { selectingWithPointer = false; captureSelection() }
+async function openVocabulary() {
+  if (!selectionInput.value || lookupBusy.value) return
+  if (!showVocabulary.value) questionScroll = questionPane.value?.scrollTop || 0
+  lookupInput.value = { ...selectionInput.value }; lookupVersion.value++
+  showVocabulary.value = true
+  await nextTick(); vocabularyPane.value?.focus()
+}
+async function returnToQuestions() {
+  showVocabulary.value = false
+  await nextTick()
+  if (questionPane.value) { questionPane.value.scrollTop = questionScroll; questionPane.value.focus({ preventScroll: true }) }
+}
+onMounted(() => {
+  document.addEventListener('selectionchange', captureSelection)
+  document.addEventListener('pointerup', finishPointerSelection)
+  document.addEventListener('pointercancel', finishPointerSelection)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('selectionchange', captureSelection)
+  document.removeEventListener('pointerup', finishPointerSelection)
+  document.removeEventListener('pointercancel', finishPointerSelection)
+})
 
 async function submitAnswers() {
   if (!canSubmit.value || !passage.value) return
@@ -85,11 +143,17 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
       <div class="reading-layout">
         <section aria-labelledby="passage-heading">
           <h2 id="passage-heading">本文</h2>
-          <article lang="en" class="reading-text">
-            <p v-for="(paragraph, index) in paragraphs" :key="index">{{ paragraph }}</p>
+          <p class="muted">本文の単語や表現をドラッグして選択すると、解説を確認できます。</p>
+          <div v-if="selectionInput || selectionError" class="selection-toolbar" aria-live="polite">
+            <p v-if="selectionError" class="error">{{ selectionError }}</p>
+            <template v-if="selectionInput"><span lang="en">{{ selectionInput.term }}</span><button type="button" :disabled="lookupBusy" @click="openVocabulary">意味・使い方を見る</button><small>選択した表現と前後の段落をOpenAIに送ります。</small></template>
+          </div>
+          <article ref="article" lang="en" class="reading-text" @pointerdown="selectingWithPointer = true" @keyup="captureSelection">
+            <p v-for="(paragraph, index) in paragraphs" :id="`paragraph-${index}`" :key="index" :data-paragraph="index">{{ paragraph }}</p>
           </article>
         </section>
-        <section aria-labelledby="questions-heading">
+        <div class="reading-sidebar">
+        <section v-show="!showVocabulary" ref="questionPane" class="questions-pane" aria-labelledby="questions-heading" tabindex="-1">
           <h2 id="questions-heading">設問（{{ passage.questions.length }}問）</h2>
           <form :aria-busy="isSubmitting" @submit.prevent="submitAnswers">
           <ol class="questions" lang="en">
@@ -131,6 +195,11 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
           </div>
           </form>
         </section>
+        <section v-show="showVocabulary" ref="vocabularyPane" class="vocabulary-panel" aria-labelledby="vocabulary-heading" tabindex="-1">
+          <div class="vocabulary-panel-heading"><h2 id="vocabulary-heading">単語・表現の解説</h2><button type="button" @click="returnToQuestions">設問に戻る</button></div>
+          <VocabularyLookup v-if="lookupInput" :key="lookupVersion" :input="lookupInput" auto-explain @busy="lookupBusy = $event" />
+        </section>
+        </div>
       </div>
     </template>
   </main>
