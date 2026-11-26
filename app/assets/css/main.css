@@ -95,6 +95,9 @@ textarea:focus-visible, select:focus-visible { outline: 3px solid #2563eb; outli
 .vocabulary-list li { padding: 1rem 0; border-bottom: 1px solid #dbe2ea; }
 .vocabulary-list p { margin: 0.25rem 0; }
 .vocabulary-actions { align-items: center; }
+.passage-translation-control { margin: 1rem 0; font-size: 0.95rem; }
+.passage-translation-control button { margin: 0.25rem 0.5rem 0.25rem 0; }
+.reading-text .paragraph-translation { padding: 0.75rem 1rem; background: #f1f5f9; border-left: 3px solid #94a3b8; font-size: 0.95rem; line-height: 1.8; }
 
 @media (max-width: 800px) {
   .reading-layout { grid-template-columns: 1fr; }

@@ -138,4 +138,62 @@ describe('vocabulary explanations and saved contexts', () => {
     finish(completed()); await first
     await expect(explainVocabulary({ term: 'other' }, database.prisma, { apiKey: 'test', createResponse: second })).resolves.toHaveProperty('general')
   })
+
+  it('returns cached content without a provider call, including partially saved explanations', async () => {
+    const input = await source()
+    const createResponse = vi.fn(async () => completed())
+    const empty = await explainVocabulary({ ...input, part: 'cached' }, database.prisma, { apiKey: '', createResponse })
+    expect(empty.general).toBeNull()
+    expect(empty.context?.explanation).toBeNull()
+    await saveVocabulary({ ...input, general: vocabularyGeneral }, database.prisma)
+    const cached = await explainVocabulary({ ...input, part: 'cached' }, database.prisma, { apiKey: '', createResponse })
+    expect(cached.general).toEqual(vocabularyGeneral)
+    expect(cached.context?.explanation).toBeNull()
+    expect(createResponse).not.toHaveBeenCalled()
+    await expect(explainVocabulary({ ...input, part: 'invalid' }, database.prisma, { apiKey: 'test', createResponse })).rejects.toMatchObject({ statusCode: 400 })
+    await expect(explainVocabulary({ term: 'account', part: 'context' }, database.prisma, { apiKey: 'test', createResponse })).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('runs independent context/general requests concurrently and limits duplicate requests for each part', async () => {
+    const input = await source()
+    let finishContext!: (value: ReturnType<typeof completed>) => void
+    let startedContext!: () => void
+    const ready = new Promise<void>(resolve => { startedContext = resolve })
+    const contextCall = vi.fn((_request: unknown) => new Promise<ReturnType<typeof completed>>(resolve => { finishContext = resolve; startedContext() }))
+    const pending = explainVocabulary({ ...input, part: 'context' }, database.prisma, { apiKey: 'test', createResponse: contextCall })
+    await ready
+    const generalCall = vi.fn(async (_request: unknown) => completed())
+    const general = await explainVocabulary({ ...input, part: 'general' }, database.prisma, { apiKey: 'test', createResponse: generalCall })
+    expect(general.general).toEqual(vocabularyGeneral)
+    expect(general.context?.explanation).toBeNull()
+    const generalRequest = generalCall.mock.calls[0]![0] as { input: string, text: { format: { schema: { properties: object } } } }
+    expect(JSON.parse(generalRequest.input)).toEqual({ term: 'account' })
+    expect(Object.keys(generalRequest.text.format.schema.properties)).toEqual(['general'])
+    const duplicate = vi.fn(async () => completed())
+    await expect(explainVocabulary({ ...input, part: 'context' }, database.prisma, { apiKey: 'test', createResponse: duplicate })).rejects.toMatchObject({ statusCode: 409 })
+    finishContext(completed())
+    const context = await pending
+    expect(context.context?.explanation).toEqual(vocabularyExplanation)
+    expect(context.general).toBeNull()
+    const contextRequest = contextCall.mock.calls[0]![0] as { max_output_tokens: number, text: { format: { schema: { properties: object } } } }
+    expect(Object.keys(contextRequest.text.format.schema.properties)).toEqual(['context'])
+    expect(contextRequest.max_output_tokens).toBe(2000)
+    expect(duplicate).not.toHaveBeenCalled()
+    expect(await database.prisma.vocabularyWord.count()).toBe(0)
+  })
+
+  it('preserves and saves a successful context when general generation fails, then retries just the missing part', async () => {
+    const input = await source()
+    const preview = await explainVocabulary({ ...input, part: 'context' }, database.prisma, { apiKey: 'test', createResponse: async () => completed() })
+    await expect(explainVocabulary({ ...input, part: 'general' }, database.prisma, { apiKey: 'test', createResponse: async () => { throw new Error('private provider detail') } })).rejects.toMatchObject({ statusCode: 502 })
+    const saved = await saveVocabulary({ ...input, explanation: preview.context?.explanation }, database.prisma)
+    expect(saved.general).toBeNull()
+    expect(saved.contexts[0]?.explanation).toEqual(vocabularyExplanation)
+    const retry = vi.fn(async (_request: unknown) => completed())
+    const result = await explainVocabulary({ ...input, part: 'general' }, database.prisma, { apiKey: 'test', createResponse: retry })
+    await saveVocabulary({ ...input, general: result.general }, database.prisma)
+    expect((await getVocabularyDetail(saved.id, database.prisma))?.contexts[0]?.explanation).toEqual(vocabularyExplanation)
+    expect(Object.keys((retry.mock.calls[0]![0] as any).text.format.schema.properties)).toEqual(['general'])
+    expect(await database.prisma.vocabularyContext.count()).toBe(1)
+  })
 })

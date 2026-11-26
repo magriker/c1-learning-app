@@ -9,6 +9,8 @@ const { data: passage, status, error, refresh } = await useFetch(
   () => `/api/passages/${encodeURIComponent(String(route.params.passageId))}`,
 )
 const paragraphs = computed(() => passage.value?.text.split(/\n\s*\n/) || [])
+const paragraphTranslations = ref<string[] | null>(null)
+const showParagraphTranslations = ref(false)
 const answers = ref<Record<string, string>>({})
 const result = ref<SubmissionResult | null>(null)
 const isSubmitting = ref(false)
@@ -143,13 +145,17 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
       <div class="reading-layout">
         <section aria-labelledby="passage-heading">
           <h2 id="passage-heading">本文</h2>
+          <PassageTranslationControl :passage-id="passage.id" @change="paragraphTranslations = $event.paragraphs; showParagraphTranslations = $event.visible" />
           <p class="muted">本文の単語や表現をドラッグして選択すると、解説を確認できます。</p>
           <div v-if="selectionInput || selectionError" class="selection-toolbar" aria-live="polite">
             <p v-if="selectionError" class="error">{{ selectionError }}</p>
             <template v-if="selectionInput"><span lang="en">{{ selectionInput.term }}</span><button type="button" :disabled="lookupBusy" @click="openVocabulary">意味・使い方を見る</button><small>選択した表現と前後の段落をOpenAIに送ります。</small></template>
           </div>
           <article ref="article" lang="en" class="reading-text" @pointerdown="selectingWithPointer = true" @keyup="captureSelection">
-            <p v-for="(paragraph, index) in paragraphs" :id="`paragraph-${index}`" :key="index" :data-paragraph="index">{{ paragraph }}</p>
+            <template v-for="(paragraph, index) in paragraphs" :key="index">
+              <p :id="`paragraph-${index}`" :data-paragraph="index">{{ paragraph }}</p>
+              <p v-if="showParagraphTranslations && paragraphTranslations?.[index]" class="paragraph-translation" lang="ja">{{ paragraphTranslations[index] }}</p>
+            </template>
           </article>
         </section>
         <div class="reading-sidebar">

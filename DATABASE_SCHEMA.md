@@ -48,6 +48,7 @@ Passage 1 ─────── * Question 1 ─────── * QuestionOpt
 | id | String | はい | 主キー |
 | title | String? | いいえ | 文章を識別するための任意のタイトル |
 | text | String | はい | 読解本文の全文 |
+| translationJson | String? | いいえ | 生成モデル・本文ハッシュ・段落順に並ぶ日本語訳のJSON文字列。未生成はnull |
 | sourceType | String | はい | 出典種別。例: `official`（公式）、`custom`（自作）、`other`（その他） |
 | sourceTitle | String? | いいえ | 書籍、Webサイト、教材の名称 |
 | sourceReference | String? | いいえ | ページ、URLなど、出典内の場所を特定する情報 |
@@ -327,7 +328,7 @@ Attemptを取得し、`categorySnapshot`でグループ化して、カテゴリ�
 | id / wordId | 主キー・単語への外部キー |
 | contextKey | 出典ID・段落・選択位置・本文から作るSHA-256。wordIdとの複合一意制約 |
 | text | 本文の該当段落、または手入力の英文 |
-| explanationJson | 文脈での表現・種類・意味・理由・訳・不確実性の注記。検証済みJSON文字列。未取得時はnull |
+| explanationJson | 文脈での表現・種類・意味・理由・不確実性の注記。検証済みJSON文字列。未取得時はnull。旧形式のtranslationは任意で保持 |
 | model | 文脈解説の生成モデル。未取得時はnull |
 | passageId / sourceTitle | 任意の教材参照・保存時の教材タイトル。本文からの登録時だけ設定 |
 | paragraphIndex / startOffset / endOffset | 0始まりの段落indexと、段落内のUTF-16選択位置。手動登録はnull |
@@ -335,3 +336,10 @@ Attemptを取得し、`categorySnapshot`でグループ化して、カテゴリ�
 
 解説だけを調べる場合はDBへ書き込まず、明示的に保存する。解説の生成失敗時はnullのまま保存できる。
 単語のみの手動登録は文脈行を作らない。教材のアーカイブでも単語・文脈は保持し、外部キーはRestrictとする。
+
+## 11. 教材に保存する段落訳
+
+`Passage.translationJson`の形式は`{ model: string | null, sourceHash: string, paragraphs: string[] }`。
+本文を既存の空行区切りで分け、各訳を同じindexに保存する。本文ハッシュと配列長が一致する場合だけ利用する。
+`model`は現在`gpt-6-luna`。モデル名の専用カラムは設けない。訳の追加は既存の本文・設問・回答履歴・単語データを変更しない。
+単語解説で表示する`paragraphTranslation`は教材からの派生値とし、`VocabularyContext`の追加カラムは作らない。

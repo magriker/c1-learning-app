@@ -27,13 +27,16 @@ test('drag a word, inspect an explanation, save it and revisit it without losing
   material.text = `${contextText}\n\nAnother paragraph about learning.`
   const passageId = (await (await request.post('/api/passages', { data: material })).json()).id
   let wordId = '', calls = 0
+  let releaseGeneral!: () => void
+  const generalGate = new Promise<void>(resolve => { releaseGeneral = resolve })
   await page.route('**/api/vocabulary/explain', async route => {
     calls++
     const input = route.request().postDataJSON()
     expect(input.term).toBe('account')
     expect(input.passageId).toBe(passageId)
     expect(contextText.slice(input.startOffset, input.endOffset)).toBe('account')
-    await route.fulfill({ json: { term: input.term, general: vocabularyGeneral, model: 'gpt-6-luna', savedWordId: null, context: { text: contextText, passageId, sourceTitle: material.title, paragraphIndex: 0, startOffset: input.startOffset, endOffset: input.endOffset, isArchived: false, explanation: vocabularyExplanation } } })
+    if (input.part === 'general') await generalGate
+    await route.fulfill({ json: { term: input.term, general: input.part === 'general' ? vocabularyGeneral : null, model: input.part === 'cached' ? null : 'gpt-6-luna', savedWordId: null, context: { text: contextText, passageId, sourceTitle: material.title, paragraphIndex: 0, startOffset: input.startOffset, endOffset: input.endOffset, isArchived: false, explanation: input.part === 'context' ? vocabularyExplanation : null } } })
   })
   try {
     await page.goto(`/reading/${passageId}`)
@@ -45,7 +48,12 @@ test('drag a word, inspect an explanation, save it and revisit it without losing
     await expect(page.getByRole('heading', { name: '今回の文脈', exact: true })).toBeVisible()
     await expect(page.getByText('〜を考慮に入れる', { exact: false })).toBeVisible()
     await expect(page.locator('.questions-pane')).toBeHidden()
-    expect(calls).toBe(1)
+    await expect.poll(() => calls).toBe(3)
+    await expect(page.getByText('単語そのものの詳しい解説を作成しています…', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '解説と単語を保存する', exact: true })).toBeDisabled()
+    releaseGeneral()
+    await expect(page.getByRole('heading', { name: '名詞：説明・記述', exact: true })).toBeVisible()
+    await expect(page.getByText('〜を考慮に入れる', { exact: false })).toBeVisible()
     expect((await (await request.get('/api/vocabulary')).json()).some((word: { term: string }) => word.term === 'account')).toBe(false)
     await page.getByRole('button', { name: '解説と単語を保存する', exact: true }).click()
     await expect(page.getByText('保存しました。', { exact: false })).toBeVisible()
@@ -58,7 +66,7 @@ test('drag a word, inspect an explanation, save it and revisit it without losing
     await expect(page.getByRole('heading', { name: '今回の文脈', exact: true })).toBeVisible()
     await page.getByText('類義語・ニュアンスの違い', { exact: true }).click()
     await expect(page.getByText('account は経緯、description は様子や特徴に焦点を当てます。', { exact: true })).toBeVisible()
-    expect(calls).toBe(1)
+    expect(calls).toBe(3)
     await page.reload()
     await expect(page.getByText('〜を考慮に入れる', { exact: false })).toBeVisible()
     expect((await (await request.get(`/api/vocabulary/${wordId}`)).json()).contexts).toHaveLength(1)
@@ -68,11 +76,11 @@ test('drag a word, inspect an explanation, save it and revisit it without losing
     const detail = await (await request.get(`/api/vocabulary/${wordId}`)).json()
     await page.getByLabel('出会った文脈', { exact: true }).selectOption(detail.contexts.find((item: { passageId: string }) => item.passageId === passageId).id)
     await expect(page.getByText('〜を考慮に入れる', { exact: false })).toBeVisible()
-    expect(calls).toBe(1)
+    expect(calls).toBe(3)
     await page.screenshot({ path: 'test-results/vocabulary-detail.png', fullPage: true })
     await page.getByRole('link', { name: '元の教材・段落を見る →', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/reading/${passageId}#paragraph-0$`))
-  } finally { await request.delete(`/api/passages/${passageId}`) }
+  } finally { releaseGeneral(); await request.delete(`/api/passages/${passageId}`) }
 })
 
 test('failed explanation can save the word and source; retry later updates the same saved entry', async ({ page, request }) => {
@@ -81,7 +89,8 @@ test('failed explanation can save the word and source; retry later updates the s
   await page.getByLabel('単語・表現（必須）', { exact: true }).fill('perseverance')
   await page.getByLabel('その単語を含む前後の英文（任意）', { exact: true }).fill(failedContext)
   await page.getByRole('button', { name: '解説を見る', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('OPENAI_API_KEY')
+  await expect(page.getByRole('alert')).toHaveCount(2)
+  await expect(page.getByRole('alert').first()).toContainText('OPENAI_API_KEY')
   await page.getByRole('button', { name: '単語と出典だけ保存する', exact: true }).click()
   await page.getByRole('link', { name: '単語詳細を見る →', exact: true }).click()
   await expect(page.getByText('この文脈の解説はまだありません。', { exact: true })).toBeVisible()
@@ -89,7 +98,8 @@ test('failed explanation can save the word and source; retry later updates the s
     term: 'perseverance', general: vocabularyGeneral, model: 'gpt-6-luna', savedWordId: null,
     context: { text: failedContext, passageId: null, sourceTitle: null, paragraphIndex: null, startOffset: null, endOffset: null, isArchived: false, explanation: vocabularyExplanation },
   } }))
-  await page.getByRole('button', { name: '解説を取得する', exact: true }).click()
+  await page.getByRole('button', { name: '文脈の解説を取得する', exact: true }).click()
+  await page.getByRole('button', { name: '単語そのものの解説を取得する', exact: true }).click()
   await page.getByRole('button', { name: '解説と単語を保存する', exact: true }).click()
   await expect(page.getByText('〜を考慮に入れる', { exact: false })).toBeVisible()
   const words = (await (await request.get('/api/vocabulary')).json()).filter((word: { term: string }) => word.term === 'perseverance')
@@ -112,4 +122,65 @@ test('phrases work in the mobile panel and invalid source requests are rejected'
   await page.screenshot({ path: 'test-results/vocabulary-mobile.png' })
   await page.getByRole('button', { name: '設問に戻る', exact: true }).click()
   await expect(page.getByRole('heading', { name: '設問（6問）', exact: true })).toBeVisible()
+})
+
+test('keeps a successful context and retries only failed general content, then saves both', async ({ page, request }) => {
+  const input = { term: 'resilience', contextText: 'Her resilience helped her recover.' }
+  const context = { text: input.contextText, passageId: null, sourceTitle: null, paragraphIndex: null, startOffset: null, endOffset: null, isArchived: false, explanation: null as unknown }
+  const explanation = { ...vocabularyExplanation, expression: 'resilience', kind: 'word', meaning: '立ち直る力' }
+  const calls = { cached: 0, context: 0, general: 0 }
+  await page.route('**/api/vocabulary/explain', async route => {
+    const part = route.request().postDataJSON().part as keyof typeof calls
+    calls[part]++
+    if (part === 'general' && calls.general === 1) return route.fulfill({ status: 429, json: { data: { message: '詳しい解説の生成を再試行してください。' } } })
+    await route.fulfill({ json: { term: input.term, savedWordId: null, model: 'gpt-6-luna', general: part === 'general' ? vocabularyGeneral : null, context: { ...context, explanation: part === 'context' ? explanation : null } } })
+  })
+  await page.goto('/vocabulary')
+  await page.getByLabel('単語・表現（必須）', { exact: true }).fill(input.term)
+  await page.getByLabel('その単語を含む前後の英文（任意）', { exact: true }).fill(input.contextText)
+  await page.getByRole('button', { name: '解説を見る', exact: true }).click()
+  await expect(page.getByText('立ち直る力', { exact: false })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('詳しい解説の生成を再試行')
+  await page.getByRole('button', { name: '解説と単語を保存する', exact: true }).click()
+  await expect(page.getByText('保存しました。', { exact: false })).toBeVisible()
+  const partial = (await (await request.get('/api/vocabulary')).json()).find((word: { term: string }) => word.term === input.term)
+  const detail = await (await request.get(`/api/vocabulary/${partial.id}`)).json()
+  expect(detail.general).toBeNull()
+  expect(detail.contexts[0].explanation.meaning).toBe('立ち直る力')
+  await page.getByRole('button', { name: '単語そのものの解説を再試行する', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '名詞：説明・記述', exact: true })).toBeVisible()
+  await expect(page.getByText('立ち直る力', { exact: false })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(calls).toEqual({ cached: 1, context: 1, general: 2 })
+  await page.getByRole('button', { name: '解説と単語を保存する', exact: true }).click()
+  await expect(page.getByText('保存しました。', { exact: false })).toBeVisible()
+  const saved = await (await request.get(`/api/vocabulary/${partial.id}`)).json()
+  expect(saved.general).toEqual(vocabularyGeneral)
+  expect(saved.contexts).toHaveLength(1)
+  expect(saved.contexts[0].explanation.meaning).toBe('立ち直る力')
+})
+
+test('shows saved general content immediately and only retries a failed context', async ({ page, request }) => {
+  const input = { term: 'nuance', contextText: 'The nuance is important.' }
+  await request.post('/api/vocabulary', { data: { term: input.term, general: vocabularyGeneral } })
+  let contextCalls = 0, generalCalls = 0
+  await page.route('**/api/vocabulary/explain', async route => {
+    const body = route.request().postDataJSON()
+    if (body.part === 'cached') return route.continue()
+    if (body.part === 'general') { generalCalls++; return route.abort() }
+    contextCalls++
+    if (contextCalls === 1) return route.fulfill({ status: 502, json: { data: { message: '文脈の解説だけ生成に失敗しました。' } } })
+    await route.fulfill({ json: { term: input.term, general: null, model: 'gpt-6-luna', savedWordId: null, context: { text: input.contextText, passageId: null, sourceTitle: null, paragraphIndex: null, startOffset: null, endOffset: null, isArchived: false, explanation: { ...vocabularyExplanation, expression: 'nuance', kind: 'word', meaning: '微妙な違い' } } } })
+  })
+  await page.goto('/vocabulary')
+  await page.getByLabel('単語・表現（必須）', { exact: true }).fill(input.term)
+  await page.getByLabel('その単語を含む前後の英文（任意）', { exact: true }).fill(input.contextText)
+  await page.getByRole('button', { name: '解説を見る', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '名詞：説明・記述', exact: true })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('文脈の解説だけ')
+  await page.getByRole('button', { name: '文脈の解説を再試行する', exact: true }).click()
+  await expect(page.getByText('微妙な違い', { exact: false })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '名詞：説明・記述', exact: true })).toBeVisible()
+  expect(contextCalls).toBe(2)
+  expect(generalCalls).toBe(0)
 })

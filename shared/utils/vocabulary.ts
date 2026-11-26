@@ -16,7 +16,7 @@ export function isVocabularyGeneral(value: unknown): value is VocabularyGeneral 
 export function isVocabularyExplanation(value: unknown): value is VocabularyExplanation {
   return record(value) && text(value.expression, 300)
     && typeof value.kind === 'string' && ['word', 'idiom', 'phrasal_verb', 'collocation', 'other', 'uncertain'].includes(value.kind)
-    && text(value.meaning) && text(value.translation, 10000) && text(value.explanation, 4000)
+    && text(value.meaning) && (value.translation === undefined || text(value.translation, 10000)) && text(value.explanation, 4000)
     && typeof value.note === 'string' && value.note.length <= 2500
 }
 

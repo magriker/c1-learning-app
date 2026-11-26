@@ -120,6 +120,7 @@ async function save() {
     <div v-if="created" ref="successSummary" tabindex="-1" class="card result-summary" role="status">
       <h2>教材を登録しました</h2>
       <p>{{ created.title || 'タイトルなし' }}</p>
+      <PassageTranslationControl :passage-id="created.id" auto-generate />
       <nav class="page-links" aria-label="登録した教材">
         <NuxtLink :to="`/reading/${created.id}`">登録した教材を解く →</NuxtLink>
         <NuxtLink to="/questions">教材管理へ戻る →</NuxtLink>
@@ -134,6 +135,7 @@ async function save() {
       <fieldset :disabled="!ready || saving || generating || !!pendingGenerated || !!created">
         <section id="passage-fields" aria-labelledby="passage-fields-heading">
           <h2 id="passage-fields-heading">本文・出典</h2>
+          <p class="muted">登録後、本文をOpenAIへ送って段落ごとの日本語訳を別途作成・保存します。翻訳に失敗しても教材は登録されます。</p>
           <MaterialTextField id="field-title" v-model="draft.title" label="タイトル" :max-length="fieldLimits.title" :error="errors.title" />
           <MaterialTextField id="field-text" v-model="draft.text" label="本文" multiline :rows="12" required :max-length="fieldLimits.text" :error="errors.text" />
           <div class="form-field">

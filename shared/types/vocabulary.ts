@@ -6,6 +6,7 @@ export type VocabularyInput = {
   startOffset?: number
   endOffset?: number
 }
+export type VocabularyExplanationPart = 'context' | 'general'
 export type VocabularyExample = { english: string, japanese: string }
 export type VocabularyGeneral = {
   senses: Array<{
@@ -21,7 +22,8 @@ export type VocabularyExplanation = {
   expression: string
   kind: 'word' | 'idiom' | 'phrasal_verb' | 'collocation' | 'other' | 'uncertain'
   meaning: string
-  translation: string
+  // Kept for reading older saved explanations; new requests do not generate a translation.
+  translation?: string
   explanation: string
   note: string
 }
@@ -35,6 +37,7 @@ export type VocabularyContext = {
   startOffset: number | null
   endOffset: number | null
   explanation: VocabularyExplanation | null
+  paragraphTranslation?: string | null
 }
 export type VocabularyPreview = {
   term: string

@@ -9,5 +9,5 @@ export const vocabularyGeneral: VocabularyGeneral = {
 }
 export const vocabularyExplanation: VocabularyExplanation = {
   expression: 'take … into account', kind: 'idiom', meaning: '〜を考慮に入れる',
-  translation: '地域の状況を考慮に入れなければならない。', explanation: 'account 単独ではなく、take … into account という表現の一部です。', note: '',
+  explanation: 'account 単独ではなく、take … into account という表現の一部です。', note: '',
 }

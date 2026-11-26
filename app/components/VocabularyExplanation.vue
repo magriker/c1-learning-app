@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { VocabularyPreview } from '#shared/types/vocabulary'
-defineProps<{ preview: VocabularyPreview }>()
+import type { VocabularyExplanationPart, VocabularyPreview } from '#shared/types/vocabulary'
+defineProps<{ preview: VocabularyPreview, contextLoading?: boolean, generalLoading?: boolean, contextError?: string, generalError?: string, retryDisabled?: boolean }>()
+defineEmits<{ retry: [part: VocabularyExplanationPart] }>()
 const kindLabels: Record<string, string> = { word: '単語', idiom: 'イディオム', phrasal_verb: '句動詞', collocation: 'コロケーション', other: '表現', uncertain: '文脈からは確定できません' }
 </script>
 
@@ -15,10 +16,13 @@ const kindLabels: Record<string, string> = { word: '単語', idiom: 'イディ�
         <p class="muted">{{ kindLabels[preview.context.explanation.kind] }}</p>
         <p><strong lang="en">{{ preview.context.explanation.expression }}</strong><br>{{ preview.context.explanation.meaning }}</p>
         <p>{{ preview.context.explanation.explanation }}</p>
-        <details><summary>前後の英文の日本語訳</summary><p>{{ preview.context.explanation.translation }}</p></details>
         <p v-if="preview.context.explanation.note" class="vocabulary-note">{{ preview.context.explanation.note }}</p>
       </template>
+      <p v-else-if="contextLoading" role="status">文脈の解説を作成しています…</p>
       <p v-else class="muted">この文脈の解説はまだありません。</p>
+      <p v-if="contextError" role="alert" class="error">{{ contextError }}</p>
+      <button v-if="!preview.context.explanation && !contextLoading" type="button" :disabled="retryDisabled" @click="$emit('retry', 'context')">{{ contextError ? '文脈の解説を再試行する' : '文脈の解説を取得する' }}</button>
+      <details v-if="preview.context.paragraphTranslation"><summary>保存済みの段落訳</summary><p>{{ preview.context.paragraphTranslation }}</p></details>
       <p v-if="preview.context.passageId">
         <span v-if="preview.context.isArchived" class="muted">出典の教材はアーカイブ済みです。</span>
         <NuxtLink v-else :to="`/reading/${preview.context.passageId}#paragraph-${preview.context.paragraphIndex}`">元の教材・段落を見る →</NuxtLink>
@@ -39,7 +43,10 @@ const kindLabels: Record<string, string> = { word: '単語', idiom: 'イディ�
         </details>
       </div>
     </template>
-    <p v-else class="muted">単語共通の解説はまだありません。解説を取得して保存できます。</p>
+    <p v-else-if="generalLoading" role="status">単語そのものの詳しい解説を作成しています…</p>
+    <p v-else class="muted">単語そのものの解説はまだありません。解説を取得して保存できます。</p>
+    <p v-if="generalError" role="alert" class="error">{{ generalError }}</p>
+    <button v-if="!preview.general && !generalLoading" type="button" :disabled="retryDisabled" @click="$emit('retry', 'general')">{{ generalError ? '単語そのものの解説を再試行する' : '単語そのものの解説を取得する' }}</button>
     <p class="muted">AIによる学習用の説明です。意味や使い分けに誤りが含まれる場合があります。</p>
   </div>
 </template>

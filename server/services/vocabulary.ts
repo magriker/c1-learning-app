@@ -4,6 +4,7 @@ import type { VocabularyDetail, VocabularyPreview } from '../../shared/types/voc
 import { vocabularyLimits } from '../../shared/types/vocabulary'
 import { isVocabularyExplanation, isVocabularyGeneral, normalizeVocabularyTerm } from '../../shared/utils/vocabulary'
 import { getPrisma } from '../utils/prisma'
+import { readPassageTranslations } from '../utils/passage-translations'
 
 export class VocabularyError extends Error {
   constructor(public statusCode: number, message: string, public code = 'INVALID_VOCABULARY') { super(message) }
@@ -19,13 +20,14 @@ export async function resolveVocabularyInput(body: unknown, prisma: PrismaClient
   const term = input.term.trim().replace(/\s+/g, ' ')
   let text = '', passageId: string | null = null, sourceTitle: string | null = null
   let isArchived = false
+  let paragraphTranslation: string | null = null
   let paragraphIndex: number | null = null, startOffset: number | null = null, endOffset: number | null = null
   if (input.passageId !== undefined) {
     if (typeof input.passageId !== 'string' || !input.passageId || input.passageId.length > 100
       || !Number.isInteger(input.paragraphIndex) || !Number.isInteger(input.startOffset) || !Number.isInteger(input.endOffset)) {
       throw new VocabularyError(400, '本文の単語・表現を選び直してください。')
     }
-    const passage = await prisma.passage.findUnique({ where: { id: input.passageId }, select: { id: true, title: true, text: true, isArchived: true } })
+    const passage = await prisma.passage.findUnique({ where: { id: input.passageId }, select: { id: true, title: true, text: true, isArchived: true, translationJson: true } })
     if (!passage) throw new VocabularyError(404, '出典の教材が見つかりません。')
     paragraphIndex = input.paragraphIndex as number
     startOffset = input.startOffset as number; endOffset = input.endOffset as number
@@ -36,6 +38,7 @@ export async function resolveVocabularyInput(body: unknown, prisma: PrismaClient
     }
     text = paragraph; passageId = passage.id; sourceTitle = passage.title || 'タイトルなしの教材'
     isArchived = passage.isArchived
+    paragraphTranslation = readPassageTranslations(passage.text, passage.translationJson)?.[paragraphIndex] || null
   } else {
     if (input.paragraphIndex !== undefined || input.startOffset !== undefined || input.endOffset !== undefined) throw new VocabularyError(400, '出典の指定が不正です。')
     if (input.contextText !== undefined && typeof input.contextText !== 'string') throw new VocabularyError(400, '前後の英文を文字列で入力してください。')
@@ -47,11 +50,11 @@ export async function resolveVocabularyInput(body: unknown, prisma: PrismaClient
   if (text.length > vocabularyLimits.context) throw new VocabularyError(400, '前後の英文は6000文字以内にしてください。')
   const source = { text, passageId, sourceTitle, paragraphIndex, startOffset, endOffset }
   const contextKey = createHash('sha256').update(JSON.stringify([passageId, paragraphIndex, startOffset, endOffset, text])).digest('hex')
-  return { term, normalizedTerm: normalizeVocabularyTerm(term), source, contextKey, isArchived }
+  return { term, normalizedTerm: normalizeVocabularyTerm(term), source, contextKey, isArchived, paragraphTranslation }
 }
 
 export async function getVocabularyDetail(id: string, prisma: PrismaClient = getPrisma()): Promise<VocabularyDetail | null> {
-  const word = await prisma.vocabularyWord.findUnique({ where: { id }, include: { contexts: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { passage: { select: { isArchived: true } } } } } })
+  const word = await prisma.vocabularyWord.findUnique({ where: { id }, include: { contexts: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { passage: { select: { isArchived: true, text: true, translationJson: true } } } } } })
   if (!word) return null
   return {
     id: word.id, term: word.term, general: word.generalJson ? JSON.parse(word.generalJson) : null, model: word.model,
@@ -60,6 +63,8 @@ export async function getVocabularyDetail(id: string, prisma: PrismaClient = get
       paragraphIndex: context.paragraphIndex, startOffset: context.startOffset, endOffset: context.endOffset,
       isArchived: context.passage?.isArchived || false,
       explanation: context.explanationJson ? JSON.parse(context.explanationJson) : null,
+      paragraphTranslation: context.passage && context.paragraphIndex !== null && context.passage.text.split(/\n\s*\n/)[context.paragraphIndex] === context.text
+        ? readPassageTranslations(context.passage.text, context.passage.translationJson)?.[context.paragraphIndex] || null : null,
     })),
   }
 }
