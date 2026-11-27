@@ -343,3 +343,20 @@ Attemptを取得し、`categorySnapshot`でグループ化して、カテゴリ�
 本文を既存の空行区切りで分け、各訳を同じindexに保存する。本文ハッシュと配列長が一致する場合だけ利用する。
 `model`は現在`gpt-6-luna`。モデル名の専用カラムは設けない。訳の追加は既存の本文・設問・回答履歴・単語データを変更しない。
 単語解説で表示する`paragraphTranslation`は教材からの派生値とし、`VocabularyContext`の追加カラムは作らない。
+
+## 12. 追加機能：SyntaxEntry（保存した英文の構文解説）
+
+`Passage 1 ─ * SyntaxEntry`。単語テーブルとは分け、今回必要な構文解説だけを保存する。
+
+| カラム | 内容 |
+| --- | --- |
+| id / sourceKey | 主キー・出典と選択範囲と周辺本文から計算したSHA-256の一意キー |
+| sentence / contextText | 選択した英文・保存時の周辺段落 |
+| passageId / sourceTitle | 教材への外部キー・保存時の教材名 |
+| paragraphIndex / startOffset / endOffset | 0始まりの段落とUTF-16の選択位置 |
+| analysisJson | `{ model, analysis }`形式の検証済みJSON文字列。解説未取得時はnull |
+| createdAt / updatedAt | 作成・更新日時 |
+
+`analysis`には文の骨格・主節の要素・節の役割・修飾関係・構文のポイント・別例文・注記を含める。
+モデル名の専用カラムは設けない。解説の閲覧・生成だけでは保存せず、保存操作で1行をupsertする。
+教材のアーカイブ後も保持し、外部キーはRestrictとする。既存の教材・回答・単語データは変更しない。

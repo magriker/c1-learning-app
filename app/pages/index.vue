@@ -12,15 +12,16 @@ const { data: summary, status, error, refresh } = await useFetch('/api/analytics
     <p class="eyebrow">Cambridge C1 Advanced</p>
     <h1>C1 English Learning App</h1>
     <p>Reading and Use of English Part 5の学習を、少しずつ。</p>
-    <section aria-labelledby="practice-heading">
+    <section class="practice-intro" aria-labelledby="practice-heading">
       <h2 id="practice-heading">読解演習</h2>
       <p>本文を読み、問題を解き、解説で理解を深めるための学習アプリです。</p>
-      <NuxtLink to="/reading">文章を選んで読む →</NuxtLink>
+      <NuxtLink class="practice-link" to="/reading">文章を選んで読む →</NuxtLink>
     </section>
     <nav class="page-links" aria-label="学習メニュー">
       <NuxtLink to="/questions">教材を管理する →</NuxtLink>
       <NuxtLink to="/history">回答履歴を見る →</NuxtLink>
       <NuxtLink to="/vocabulary">単語帳を見る →</NuxtLink>
+      <NuxtLink to="/syntax">保存した構文解説を見る →</NuxtLink>
     </nav>
     <p v-if="status === 'pending'" role="status">成績を読み込んでいます…</p>
     <div v-else-if="error" class="card error" role="alert">

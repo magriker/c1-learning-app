@@ -36,12 +36,12 @@ onMounted(() => { if (props.autoGenerate) void generate(); else void load() })
     <template v-if="!loading && !generating">
       <template v-if="paragraphs">
         <p v-if="autoGenerate" role="status">段落ごとの日本語訳を保存しました。読解画面で確認できます。</p>
-        <button v-else type="button" :aria-expanded="visible" @click="toggle">{{ visible ? '日本語訳を隠す' : '日本語訳を表示' }}</button>
+        <button v-else type="button" class="button-secondary" :aria-expanded="visible" @click="toggle">{{ visible ? '日本語訳を隠す' : '日本語訳を表示' }}</button>
       </template>
       <template v-else>
         <p class="muted">段落訳の作成時は本文だけをOpenAIに送り、API利用料が発生します。一度保存すれば再利用できます。</p>
-        <button v-if="error" type="button" @click="load">保存済みの訳を再確認する</button>
-        <button type="button" @click="generate">{{ error ? '日本語訳の作成を再試行する' : '日本語訳を作成する' }}</button>
+        <button v-if="error" type="button" class="button-secondary" @click="load">保存済みの訳を再確認する</button>
+        <button type="button" class="button-secondary" @click="generate">{{ error ? '日本語訳の作成を再試行する' : '日本語訳を作成する' }}</button>
       </template>
     </template>
   </div>

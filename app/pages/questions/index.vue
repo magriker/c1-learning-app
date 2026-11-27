@@ -33,7 +33,7 @@ async function archive(id: string) {
 
 <template>
   <main class="page">
-    <NuxtLink to="/">← ホーム</NuxtLink>
+    <NuxtLink class="back-link" to="/">← ホーム</NuxtLink>
     <h1>教材管理</h1>
     <nav class="page-links" aria-label="教材メニュー">
       <NuxtLink to="/questions/new">新しい教材を登録する →</NuxtLink>
@@ -58,10 +58,10 @@ async function archive(id: string) {
           <NuxtLink :to="`/reading/${passage.id}`">この教材を解く →</NuxtLink>
           <div v-if="archiveTarget === passage.id" class="archive-confirmation">
             <p>この教材を練習一覧から外します。回答履歴は残ります。</p>
-            <button type="button" :disabled="archiving" @click="archive(passage.id)">{{ archiving ? '処理中…' : 'アーカイブを確定する' }}</button>
-            <button type="button" :disabled="archiving" @click="archiveTarget = null">キャンセル</button>
+            <button type="button" class="button-danger" :disabled="archiving" @click="archive(passage.id)">{{ archiving ? '処理中…' : 'アーカイブを確定する' }}</button>
+            <button type="button" class="button-secondary" :disabled="archiving" @click="archiveTarget = null">キャンセル</button>
           </div>
-          <p v-else><button type="button" :disabled="!ready || archiving" @click="archiveTarget = passage.id; archiveError = ''; notice = ''">アーカイブする</button></p>
+          <p v-else><button type="button" class="button-secondary" :disabled="!ready || archiving" @click="archiveTarget = passage.id; archiveError = ''; notice = ''">アーカイブする</button></p>
         </template>
       </li>
     </ul>

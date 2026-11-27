@@ -90,7 +90,7 @@ async function save() {
 
 <template>
   <main class="page material-form">
-    <NuxtLink to="/questions">← 教材管理</NuxtLink>
+    <NuxtLink class="back-link" to="/questions">← 教材管理</NuxtLink>
     <h1>教材の新規登録</h1>
     <p>本文と6問の設問をまとめて登録します。各問の選択肢はA〜Dの4つです。</p>
     <section v-if="!created" aria-labelledby="generation-heading" :aria-busy="generating">
@@ -106,7 +106,7 @@ async function save() {
       <div v-if="pendingGenerated" class="archive-confirmation" role="status">
         <p>すでに入力した内容があります。生成結果で置き換えますか？</p>
         <button type="button" @click="applyGenerated(pendingGenerated)">生成結果で置き換える</button>
-        <button type="button" @click="pendingGenerated = null">今の入力を残す</button>
+        <button type="button" class="button-secondary" @click="pendingGenerated = null">今の入力を残す</button>
       </div>
       <div v-if="generatedNotice" ref="generationNotice" tabindex="-1" class="card result-summary" role="status">
         <h3>生成した下書きを読み込みました</h3>

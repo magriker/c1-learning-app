@@ -12,7 +12,7 @@ useHead({ title: '単語帳 | C1 English Learning App' })
 
 <template>
   <main class="page">
-    <NuxtLink to="/">← ホーム</NuxtLink><h1>単語帳</h1>
+    <NuxtLink class="back-link" to="/">← ホーム</NuxtLink><h1>単語帳</h1>
     <p>読解中に調べた単語や表現を、文脈と一緒に見返せます。ここから直接登録することもできます。</p>
     <section aria-labelledby="new-word-heading">
       <h2 id="new-word-heading">単語・表現を調べる</h2>

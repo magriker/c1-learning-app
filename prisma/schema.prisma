@@ -20,6 +20,7 @@ model Passage {
   updatedAt       DateTime   @updatedAt
   questions       Question[]
   vocabularyContexts VocabularyContext[]
+  syntaxEntries   SyntaxEntry[]
 }
 
 model Question {
@@ -98,5 +99,23 @@ model VocabularyContext {
   passage     Passage? @relation(fields: [passageId], references: [id], onDelete: Restrict)
 
   @@unique([wordId, contextKey])
+  @@index([passageId])
+}
+
+model SyntaxEntry {
+  id             String @id @default(cuid())
+  sourceKey      String @unique
+  sentence       String
+  contextText    String
+  passageId      String
+  sourceTitle    String
+  paragraphIndex Int
+  startOffset    Int
+  endOffset      Int
+  analysisJson   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  passage        Passage @relation(fields: [passageId], references: [id], onDelete: Restrict)
+
   @@index([passageId])
 }

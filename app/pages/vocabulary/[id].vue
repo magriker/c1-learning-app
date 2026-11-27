@@ -16,7 +16,7 @@ useHead({ title: () => `${word.value?.term || '単語詳細'} | C1 English Learn
 
 <template>
   <main class="page">
-    <NuxtLink to="/vocabulary">← 単語帳</NuxtLink>
+    <NuxtLink class="back-link" to="/vocabulary">← 単語帳</NuxtLink>
     <div v-if="error" role="alert"><h1>単語を表示できませんでした</h1><p>{{ error.statusCode === 404 ? '保存した単語が見つかりません。' : '通信状況を確認し、再度お試しください。' }}</p></div>
     <template v-else-if="word">
       <h1 lang="en">{{ word.term }}</h1>

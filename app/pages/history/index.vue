@@ -9,7 +9,7 @@ const { data: history, status, error, refresh } = await useFetch(
 
 <template>
   <main class="page">
-    <NuxtLink to="/">← ホーム・成績</NuxtLink>
+    <NuxtLink class="back-link" to="/">← ホーム・成績</NuxtLink>
     <h1>回答履歴</h1>
     <p>1問ごとの回答を、新しい順に表示します。日時は日本時間（JST）です。</p>
     <p v-if="status === 'pending'" role="status">履歴を読み込んでいます…</p>

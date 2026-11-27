@@ -5,7 +5,7 @@ const { data: passages, status, error, refresh } = await useFetch('/api/passages
 
 <template>
   <main class="page">
-    <NuxtLink to="/">← ホーム</NuxtLink>
+    <NuxtLink class="back-link" to="/">← ホーム</NuxtLink>
     <p class="eyebrow">Reading and Use of English — Part 5</p>
     <h1>文章を選ぶ</h1>
     <p>読みたい文章を選んで、本文と4択問題を確認しましょう。</p>
