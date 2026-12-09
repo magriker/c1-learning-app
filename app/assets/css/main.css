@@ -4,6 +4,7 @@
   --color-primary-hover: #103128;
   --color-background: #f7f7f2;
   --color-surface: #fff;
+  --color-reading-surface: #f6f5ef;
   --color-selected: #e6eee8;
   --color-text: #26332d;
   --color-text-muted: #52635b;
@@ -103,11 +104,12 @@ td { white-space: nowrap; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Keep the passage readable while the right panel changes content. */
-.reading-page { max-width: 88rem; }
+.reading-page { max-width: 104rem; }
 .reading-page > h1 { max-width: 32ch; font-family: var(--font-reading); font-size: clamp(1.75rem, 3vw, 2.25rem); }
-.reading-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.reading-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 .reading-layout > section, .reading-sidebar > section { margin-top: 0; }
-.reading-text { max-width: 70ch; margin: auto; font-family: var(--font-reading); font-size: 1.125rem; line-height: 1.8; overflow-wrap: anywhere; }
+.passage-pane, .questions-pane { background: var(--color-reading-surface); }
+.reading-text { max-width: 85ch; margin: auto; font-family: var(--font-reading); font-size: 1.125rem; line-height: 1.8; overflow-wrap: anywhere; }
 .reading-text p { margin: 0 0 var(--space-6); scroll-margin-top: 7rem; }
 .reading-text p:target { background: var(--color-selected); }
 .reading-text ::selection { background: #c9dfcf; color: var(--color-primary); }
