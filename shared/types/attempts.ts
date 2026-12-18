@@ -9,6 +9,7 @@ export interface SubmissionResult {
   answeredAt: string
   totalQuestions: number
   correctCount: number
+  completedText?: string
   results: {
     questionId: string
     selectedOption: AnswerOption

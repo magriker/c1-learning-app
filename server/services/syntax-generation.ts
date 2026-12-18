@@ -61,7 +61,7 @@ export async function explainSyntax(body: unknown, prisma: PrismaClient = getPri
     let analysis: unknown
     try { analysis = JSON.parse(response.output_text) } catch { throw new SyntaxError(502, '構文解説の形式を確認できませんでした。再度お試しください。', 'INVALID_RESPONSE') }
     if (!isSyntaxAnalysis(analysis)) throw new SyntaxError(502, '構文解説に不足や不正な項目がありました。再度お試しください。', 'INVALID_RESPONSE')
-    return { input: source.input, contextText: source.contextText, sourceTitle: source.sourceTitle, isArchived: source.isArchived, analysis, model: 'gpt-6-luna', savedId: existing?.id || null, analysisSaved: false }
+    return { input: source.input, contextText: source.contextText, sourceTitle: source.sourceTitle, isArchived: source.isArchived, passagePart: source.passagePart, analysis, model: 'gpt-6-luna', savedId: existing?.id || null, analysisSaved: false }
   } catch (error) {
     if (error instanceof SyntaxError) throw error
     if (error instanceof OpenAI.APIConnectionTimeoutError) throw new SyntaxError(504, '構文解説が時間内に完了しませんでした。再度お試しください。', 'PROVIDER_TIMEOUT')

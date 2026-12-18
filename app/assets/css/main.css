@@ -113,6 +113,8 @@ td { white-space: nowrap; }
 .reading-text p { margin: 0 0 var(--space-6); scroll-margin-top: 7rem; }
 .reading-text p:target { background: var(--color-selected); }
 .reading-text ::selection { background: #c9dfcf; color: var(--color-primary); }
+.cloze-gap { min-width: 44px; padding: 0 var(--space-2); font-family: var(--font-ui); font-size: 0.875rem; }
+.practice-part-links a[aria-current="page"] { background: var(--color-selected); border-color: var(--color-primary); text-decoration: underline; }
 .reading-sidebar { min-width: 0; position: sticky; top: var(--space-4); }
 .questions-pane, .vocabulary-panel { max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .questions-pane > h2 { padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); }
@@ -139,10 +141,26 @@ fieldset:disabled .option-choice { cursor: default; }
 .error.card { background: var(--color-danger-surface); border-color: var(--color-danger); }
 .vocabulary-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-6); }
 .vocabulary-panel-heading h2 { margin: 0; }
-.selection-toolbar { position: sticky; top: var(--space-2); z-index: 2; display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-4); margin-bottom: var(--space-4); background: var(--color-selected); border: 1px solid var(--color-primary); border-radius: var(--radius-control); }
-.selection-toolbar small { flex-basis: 100%; color: var(--color-text-muted); }
-.selection-toolbar span { font-weight: 600; overflow-wrap: anywhere; }
-.selected-learning-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex-basis: 100%; }
+.selection-toolbar {
+  position: fixed;
+  top: var(--selection-top);
+  left: var(--selection-left);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  max-width: min(24rem, calc(100% - 2 * var(--space-2)));
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  box-shadow: 0 2px 8px #173f3520;
+}
+.selection-toolbar[data-selection-offscreen]:not(:focus-within) { visibility: hidden; }
+.selection-toolbar button { padding: var(--space-2); }
+.selection-toolbar p { flex: 1 1 10rem; margin: 0; }
+.selection-dismiss { min-width: 44px; }
 
 .form-field { margin: var(--space-4) 0; }
 .form-field label { display: block; font-weight: 600; margin-bottom: var(--space-2); }
@@ -154,6 +172,8 @@ fieldset:disabled .option-choice { cursor: default; }
 .archive-confirmation { margin-top: var(--space-4); padding: var(--space-4); background: var(--color-background); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
 .archive-confirmation button { margin: var(--space-1); }
 .vocabulary-explanation, .vocabulary-list, .syntax-explanation { overflow-wrap: anywhere; }
+.vocabulary-review { max-width: 44rem; overflow-wrap: anywhere; }
+.review-term { font-family: var(--font-reading); font-size: 1.75rem; }
 .vocabulary-explanation h3 { font-family: var(--font-reading); font-size: 1.75rem; }
 .vocabulary-explanation h4, .vocabulary-explanation h5 { margin-bottom: var(--space-2); }
 .vocabulary-explanation blockquote, .syntax-explanation blockquote { margin: var(--space-4) 0; padding-left: var(--space-4); border-left: 3px solid var(--color-border); }
@@ -182,6 +202,11 @@ fieldset:disabled .option-choice { cursor: default; }
 }
 
 @media (max-width: 600px) {
+  .selection-toolbar {
+    inset: auto var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
+    max-width: none;
+    justify-content: center;
+  }
   h1 { font-size: 1.5rem; }
   .app-header-inner { padding: var(--space-4); }
   .app-brand { font-size: 1.4rem; }

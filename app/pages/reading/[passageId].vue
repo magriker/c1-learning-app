@@ -4,16 +4,26 @@ import type { VocabularyInput } from '#shared/types/vocabulary'
 import { vocabularyLimits } from '#shared/types/vocabulary'
 import { syntaxMaxLength, type SyntaxInput } from '#shared/types/syntax'
 
-definePageMeta({ key: route => route.path })
+definePageMeta({ key: route => route.query.review === '1' ? `${route.path}?review=1` : route.path })
 const route = useRoute()
 const { data: passage, status, error, refresh } = await useFetch(
   () => `/api/passages/${encodeURIComponent(String(route.params.passageId))}`,
 )
-const paragraphs = computed(() => passage.value?.text.split(/\n\s*\n/) || [])
+const isPartOne = computed(() => passage.value?.part === 1)
+const isReview = computed(() => isPartOne.value && route.query.review === '1')
+const practicePath = computed(() => `/reading/${encodeURIComponent(String(route.params.passageId))}`)
+const completedReview = isReview.value
+  ? await useFetch(() => `/api/passages/${encodeURIComponent(String(route.params.passageId))}/completed`, {
+    getCachedData: (key, app) => app.isHydrating ? app.payload.data[key] : undefined,
+  })
+  : null
 const paragraphTranslations = ref<string[] | null>(null)
 const showParagraphTranslations = ref(false)
 const answers = ref<Record<string, string>>({})
 const result = ref<SubmissionResult | null>(null)
+const completedText = computed(() => result.value?.completedText ?? completedReview?.data.value?.text)
+const reviewError = computed(() => completedReview?.error.value)
+const paragraphs = computed(() => (completedText.value ?? passage.value?.text)?.split(/\n\s*\n/) || [])
 const isSubmitting = ref(false)
 const isReady = ref(false)
 onMounted(() => { isReady.value = true })
@@ -28,6 +38,7 @@ const questionsWithResults = computed(() => passage.value?.questions.map(questio
 })) || [])
 
 const article = ref<HTMLElement | null>(null)
+const selectionToolbar = ref<HTMLElement | null>(null)
 const selectionInput = ref<VocabularyInput | null>(null)
 const syntaxSelection = ref<SyntaxInput | null>(null)
 const syntaxInput = ref<SyntaxInput | null>(null)
@@ -42,14 +53,65 @@ const questionPane = ref<HTMLElement | null>(null)
 const vocabularyPane = ref<HTMLElement | null>(null)
 let questionScroll = 0
 let selectingWithPointer = false
+let selectedRange: Range | null = null
+
+function positionSelectionToolbar() {
+  const toolbar = selectionToolbar.value
+  if (!toolbar || !selectedRange) return
+  const bounds = selectedRange.getBoundingClientRect()
+  const viewportWidth = document.documentElement.clientWidth
+  const viewportHeight = document.documentElement.clientHeight
+  const gap = 8
+  const above = bounds.top - toolbar.offsetHeight - gap
+  const below = bounds.bottom + gap
+  // Prefer the space above the selection and keep the toolbar within the viewport.
+  const top = above >= gap ? above : below
+  const inView = bounds.bottom > 0 && bounds.top < viewportHeight
+  toolbar.style.setProperty('--selection-top', `${Math.max(gap, Math.min(top, viewportHeight - toolbar.offsetHeight - gap))}px`)
+  toolbar.style.setProperty('--selection-left', `${Math.max(gap, Math.min(bounds.left, viewportWidth - toolbar.offsetWidth - gap))}px`)
+  toolbar.toggleAttribute('data-selection-offscreen', !inView)
+}
+watch([selectionToolbar, selectionInput, syntaxSelection, selectionError], positionSelectionToolbar, { flush: 'post' })
+
+function clearSelectionToolbar() {
+  selectedRange = null
+  selectionInput.value = null
+  syntaxSelection.value = null
+  selectionError.value = ''
+}
+
+function dismissSelectionToolbar() {
+  if (selectionToolbar.value?.contains(document.activeElement)) {
+    article.value?.focus({ preventScroll: true })
+  }
+  clearSelectionToolbar()
+  window.getSelection()?.removeAllRanges()
+}
+
+function handleReadingPointerDown(event: PointerEvent) {
+  if (!(event.target instanceof Node) || selectionToolbar.value?.contains(event.target)) return
+  clearSelectionToolbar()
+  selectingWithPointer = article.value?.contains(event.target) ?? false
+}
+
+function handleSelectionEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && selectedRange) dismissSelectionToolbar()
+}
 
 function captureSelection() {
   if (selectingWithPointer) return
   const selection = window.getSelection()
-  if (!article.value || !selection?.rangeCount || selection.isCollapsed) return
+  if (!article.value || !selection?.rangeCount || selection.isCollapsed) {
+    if (!selectionToolbar.value?.contains(document.activeElement)) clearSelectionToolbar()
+    return
+  }
   const range = selection.getRangeAt(0)
-  if (!article.value.contains(range.startContainer) || !article.value.contains(range.endContainer)) return
+  if (!article.value.contains(range.startContainer) || !article.value.contains(range.endContainer)) {
+    clearSelectionToolbar()
+    return
+  }
   selectionInput.value = null; syntaxSelection.value = null; selectionError.value = ''
+  selectedRange = range.cloneRange()
   const startElement = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer as Element
   const paragraph = startElement?.closest<HTMLElement>('p[data-paragraph]')
   if (!paragraph || !paragraph.contains(range.endContainer)) { selectionError.value = '同じ段落の英文から単語・表現や1文を選択してください。'; return }
@@ -62,13 +124,18 @@ function captureSelection() {
   if (term.length <= vocabularyLimits.term && term.split(/\s+/).length <= 10) selectionInput.value = { term, ...source }
   if (/[a-z]/i.test(selected)) syntaxSelection.value = { sentence: selected.trim(), ...source }
 }
-function finishPointerSelection() { selectingWithPointer = false; captureSelection() }
+function finishPointerSelection() {
+  if (!selectingWithPointer) return
+  selectingWithPointer = false
+  captureSelection()
+}
 async function openVocabulary() {
   if (!selectionInput.value || lookupBusy.value) return
   if (!showVocabulary.value) questionScroll = questionPane.value?.scrollTop || 0
   lookupInput.value = { ...selectionInput.value }; lookupVersion.value++
   lookupKind.value = 'vocabulary'
   showVocabulary.value = true
+  dismissSelectionToolbar()
   await nextTick(); vocabularyPane.value?.focus()
 }
 async function openSyntax() {
@@ -76,22 +143,35 @@ async function openSyntax() {
   if (!showVocabulary.value) questionScroll = questionPane.value?.scrollTop || 0
   syntaxInput.value = { ...syntaxSelection.value }; syntaxVersion.value++
   lookupKind.value = 'syntax'; showVocabulary.value = true
+  dismissSelectionToolbar()
   await nextTick(); vocabularyPane.value?.focus()
 }
 async function returnToQuestions() {
   showVocabulary.value = false
   await nextTick()
+  if (isReview.value) {
+    article.value?.focus({ preventScroll: true })
+    return
+  }
   if (questionPane.value) { questionPane.value.scrollTop = questionScroll; questionPane.value.focus({ preventScroll: true }) }
 }
 onMounted(() => {
   document.addEventListener('selectionchange', captureSelection)
+  document.addEventListener('pointerdown', handleReadingPointerDown)
   document.addEventListener('pointerup', finishPointerSelection)
   document.addEventListener('pointercancel', finishPointerSelection)
+  document.addEventListener('keydown', handleSelectionEscape)
+  window.addEventListener('resize', positionSelectionToolbar)
+  window.addEventListener('scroll', positionSelectionToolbar, true)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', captureSelection)
+  document.removeEventListener('pointerdown', handleReadingPointerDown)
   document.removeEventListener('pointerup', finishPointerSelection)
   document.removeEventListener('pointercancel', finishPointerSelection)
+  document.removeEventListener('keydown', handleSelectionEscape)
+  window.removeEventListener('resize', positionSelectionToolbar)
+  window.removeEventListener('scroll', positionSelectionToolbar, true)
 })
 
 async function submitAnswers() {
@@ -121,17 +201,31 @@ async function submitAnswers() {
 }
 
 async function restartPractice() {
+  if (isPartOne.value) {
+    dismissSelectionToolbar()
+    showVocabulary.value = false
+    lookupInput.value = null
+    syntaxInput.value = null
+    lookupBusy.value = false
+  }
   result.value = null
   answers.value = {}
   submissionError.value = ''
   await refresh()
+}
+function focusGapQuestion(order: number) {
+  const question = passage.value?.questions.find(question => question.order === order)
+  if (!question) return
+  const heading = document.getElementById(`question-${question.id}`)
+  heading?.focus({ preventScroll: true })
+  heading?.scrollIntoView({ block: 'nearest' })
 }
 useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English Learning App` })
 </script>
 
 <template>
   <main class="page reading-page">
-    <NuxtLink class="back-link" to="/reading">← 文章一覧</NuxtLink>
+    <NuxtLink class="back-link" :to="isPartOne ? '/reading?part=1' : '/reading'">← 文章一覧</NuxtLink>
     <p v-if="status === 'pending'" role="status">教材を読み込んでいます…</p>
     <div v-else-if="error" role="alert" class="card error">
       <p v-if="error.statusCode === 404">この教材は見つからないか、現在利用できません。</p>
@@ -141,10 +235,14 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
       </template>
     </div>
     <template v-else-if="passage">
-      <p class="eyebrow">Reading and Use of English — Part 5</p>
+      <p class="eyebrow">Reading and Use of English — Part {{ passage.part }}</p>
       <h1 lang="en">{{ passage.title || 'Reading passage' }}</h1>
       <p v-if="passage.sourceTitle" class="muted">{{ passage.sourceTitle }}</p>
-      <div v-if="result" ref="summary" tabindex="-1" class="card result-summary" role="status">
+      <div v-if="reviewError" class="card error" role="alert">
+        <p>{{ reviewError.statusCode === 403 ? '全問に回答すると、正答を入れた本文を見返せます。' : '正答を入れた本文を読み込めませんでした。' }}</p>
+        <NuxtLink :to="practicePath">この教材を解く →</NuxtLink>
+      </div>
+      <div v-else-if="result" ref="summary" tabindex="-1" class="card result-summary" role="status">
         <h2>採点結果：{{ result.totalQuestions }}問中{{ result.correctCount }}問正解</h2>
         <p>回答を保存しました。各問題の正答・解説・根拠を確認しましょう。</p>
         <button type="button" @click="restartPractice">もう一度解く</button>
@@ -153,36 +251,41 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
           <NuxtLink to="/">成績を確認する →</NuxtLink>
         </nav>
       </div>
+      <div v-else-if="isReview" class="page-links">
+        <NuxtLink :to="practicePath">この教材を解く →</NuxtLink>
+      </div>
+      <p v-else-if="isPartOne">各空欄に最も合う語句を選び、最後に8問まとめて回答してください。</p>
       <p v-else>すべての問題を選択してから、最後にまとめて回答してください。</p>
-      <div class="reading-layout">
+      <div v-if="!reviewError" class="reading-layout">
         <section class="passage-pane" aria-labelledby="passage-heading">
-          <h2 id="passage-heading">本文</h2>
-          <PassageTranslationControl :passage-id="passage.id" @change="paragraphTranslations = $event.paragraphs; showParagraphTranslations = $event.visible" />
-          <p class="muted">単語・表現、または構文を調べたい1文をドラッグして選択してください。</p>
-          <div v-if="selectionInput || syntaxSelection || selectionError" class="selection-toolbar" aria-live="polite">
-            <p v-if="selectionError" class="error">{{ selectionError }}</p>
-            <template v-if="selectionInput || syntaxSelection">
-              <span class="selected-learning-text" lang="en">{{ syntaxSelection?.sentence || selectionInput?.term }}</span>
-              <button v-if="selectionInput" type="button" :disabled="lookupBusy" @click="openVocabulary">意味・使い方を見る</button>
-              <button v-if="syntaxSelection" type="button" :disabled="lookupBusy" @click="openSyntax">構文を解説する</button>
-              <small>選択した英文・表現と前後の段落をOpenAIに送ります。</small>
-            </template>
-          </div>
-          <article ref="article" lang="en" class="reading-text" @pointerdown="selectingWithPointer = true" @keyup="captureSelection">
-            <template v-for="(paragraph, index) in paragraphs" :key="index">
-              <p :id="`paragraph-${index}`" :data-paragraph="index">{{ paragraph }}</p>
-              <p v-if="showParagraphTranslations && paragraphTranslations?.[index]" class="paragraph-translation" lang="ja">{{ paragraphTranslations[index] }}</p>
-            </template>
-          </article>
+          <h2 id="passage-heading">{{ completedText ? '正答を入れた本文' : '本文' }}</h2>
+          <ClozePassage v-if="isPartOne && !completedText" :paragraphs="paragraphs" @navigate="focusGapQuestion" />
+          <template v-else>
+            <PassageTranslationControl v-if="!isPartOne" :passage-id="passage.id" @change="paragraphTranslations = $event.paragraphs; showParagraphTranslations = $event.visible" />
+            <p class="muted">調べたい単語・表現や1文を選択してください。解説を作成する際は、選択箇所と前後の段落をOpenAIに送ります。</p>
+            <article ref="article" lang="en" class="reading-text" tabindex="0" @keyup="captureSelection">
+              <template v-for="(paragraph, index) in paragraphs" :key="index">
+                <p :id="`paragraph-${index}`" :data-paragraph="index">{{ paragraph }}</p>
+                <p v-if="showParagraphTranslations && paragraphTranslations?.[index]" class="paragraph-translation" lang="ja">{{ paragraphTranslations[index] }}</p>
+              </template>
+            </article>
+            <div v-if="selectionInput || syntaxSelection || selectionError" ref="selectionToolbar"
+              class="selection-toolbar" role="group" aria-label="選択した英文の操作" @mousedown.prevent>
+              <p v-if="selectionError" class="error" role="status">{{ selectionError }}</p>
+              <button v-if="selectionInput" type="button" :disabled="lookupBusy" @click="openVocabulary">意味・使い方</button>
+              <button v-if="syntaxSelection" type="button" :disabled="lookupBusy" @click="openSyntax">構文解説</button>
+              <button type="button" class="button-secondary selection-dismiss" aria-label="選択メニューを閉じる" @click="dismissSelectionToolbar">×</button>
+            </div>
+          </template>
         </section>
         <div class="reading-sidebar">
-        <section v-show="!showVocabulary" ref="questionPane" class="questions-pane" aria-labelledby="questions-heading" tabindex="-1">
+        <section v-if="!isReview" v-show="!showVocabulary" ref="questionPane" class="questions-pane" aria-labelledby="questions-heading" tabindex="-1">
           <h2 id="questions-heading">設問（{{ passage.questions.length }}問）</h2>
           <form :aria-busy="isSubmitting" @submit.prevent="submitAnswers">
           <ol class="questions" lang="en">
             <li v-for="(question, index) in questionsWithResults" :key="question.id" class="card">
-              <p class="question-number">Question {{ index + 1 }}</p>
-              <h3 :id="`question-${question.id}`">{{ question.prompt }}</h3>
+              <p v-if="!isPartOne" class="question-number">Question {{ index + 1 }}</p>
+              <h3 :id="`question-${question.id}`" :tabindex="isPartOne ? -1 : undefined">{{ question.prompt }}</h3>
               <fieldset :aria-labelledby="`question-${question.id}`" :disabled="!isReady || isSubmitting || !!result">
               <ol class="options" aria-label="Answer options">
                 <li v-for="option in question.options" :key="option.id">
@@ -219,7 +322,7 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
           </form>
         </section>
         <section v-show="showVocabulary" ref="vocabularyPane" class="vocabulary-panel" aria-labelledby="vocabulary-heading" tabindex="-1">
-          <div class="vocabulary-panel-heading"><h2 id="vocabulary-heading">{{ lookupKind === 'syntax' ? '英文の構文解説' : '単語・表現の解説' }}</h2><button type="button" class="button-secondary" @click="returnToQuestions">設問に戻る</button></div>
+          <div class="vocabulary-panel-heading"><h2 id="vocabulary-heading">{{ lookupKind === 'syntax' ? '英文の構文解説' : '単語・表現の解説' }}</h2><button type="button" class="button-secondary" @click="returnToQuestions">{{ isReview ? '本文に戻る' : '設問に戻る' }}</button></div>
           <VocabularyLookup v-if="lookupInput" v-show="lookupKind === 'vocabulary'" :key="`word-${lookupVersion}`" :input="lookupInput" auto-explain @busy="lookupBusy = $event" />
           <SyntaxLookup v-if="syntaxInput" v-show="lookupKind === 'syntax'" :key="`sentence-${syntaxVersion}`" :input="syntaxInput" auto-explain @busy="lookupBusy = $event" />
         </section>

@@ -25,7 +25,7 @@ const kindLabels: Record<string, string> = { word: '単語', idiom: 'イディ�
       <details v-if="preview.context.paragraphTranslation"><summary>保存済みの段落訳</summary><p>{{ preview.context.paragraphTranslation }}</p></details>
       <p v-if="preview.context.passageId">
         <span v-if="preview.context.isArchived" class="muted">出典の教材はアーカイブ済みです。</span>
-        <NuxtLink v-else :to="`/reading/${preview.context.passageId}#paragraph-${preview.context.paragraphIndex}`">元の教材・段落を見る →</NuxtLink>
+        <NuxtLink v-else :to="`/reading/${preview.context.passageId}${preview.context.passagePart === 1 ? '?review=1' : ''}#paragraph-${preview.context.paragraphIndex}`">元の教材・段落を見る →</NuxtLink>
       </p>
     </template>
     <h4>単語・表現そのものの解説</h4>

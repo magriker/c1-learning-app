@@ -9,6 +9,7 @@ datasource db {
 
 model Passage {
   id              String     @id @default(cuid())
+  part            Int        @default(5)
   title           String?
   text            String
   translationJson String?

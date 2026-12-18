@@ -14,7 +14,7 @@ export async function createPassage(body: unknown, prisma: PrismaClient = getPri
   // A nested write is atomic: a failed child insert rolls back the entire passage.
   return prisma.passage.create({
     data: {
-      title: input.title || null, text: input.text, sourceType: input.sourceType,
+      part: input.part, title: input.title || null, text: input.text, sourceType: input.sourceType,
       sourceTitle: input.sourceTitle || null, sourceReference: input.sourceReference || null,
       questions: {
         create: input.questions.map((question, index) => ({
@@ -37,7 +37,7 @@ export async function listManagedPassages(prisma: PrismaClient = getPrisma()) {
   const passages = await prisma.passage.findMany({
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     select: {
-      id: true, title: true, sourceTitle: true, sourceType: true, sourceReference: true,
+      id: true, part: true, title: true, sourceTitle: true, sourceType: true, sourceReference: true,
       createdAt: true, isArchived: true, _count: { select: { questions: true } },
     },
   })

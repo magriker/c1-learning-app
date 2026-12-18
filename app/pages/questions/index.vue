@@ -50,7 +50,7 @@ async function archive(id: string) {
     <ul v-else class="passage-list">
       <li v-for="passage in passages" :key="passage.id" class="card managed-passage">
         <h2>{{ passage.title || 'タイトルなし' }}</h2>
-        <p>{{ passage.isArchived ? 'アーカイブ済み' : '利用可能' }} · {{ passage.questionCount }}問 · {{ sourceLabels[passage.sourceType] || passage.sourceType }}</p>
+        <p>Part {{ passage.part }} · {{ passage.isArchived ? 'アーカイブ済み' : '利用可能' }} · {{ passage.questionCount }}問 · {{ sourceLabels[passage.sourceType] || passage.sourceType }}</p>
         <p class="muted">登録日時：<time :datetime="passage.createdAt">{{ formatAnsweredAt(passage.createdAt) }}</time>（JST）</p>
         <p v-if="passage.sourceTitle">出典：{{ passage.sourceTitle }}</p>
         <p v-if="passage.sourceReference">出典の場所：{{ passage.sourceReference }}</p>

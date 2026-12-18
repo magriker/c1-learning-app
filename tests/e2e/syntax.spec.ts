@@ -18,13 +18,18 @@ async function selectSentence(page: Page) {
   await page.mouse.move(coordinates.endX, coordinates.endY, { steps: 14 })
   await page.mouse.up()
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(syntaxSentence)
-  await expect(page.getByRole('button', { name: '構文を解説する', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '構文解説', exact: true })).toBeVisible()
 }
 
 test('select a sentence, save syntax, revisit it and reuse it while preserving reading answers and scroll', async ({ page, request }) => {
   const material = makePassageInput('Syntax browser source')
   material.text = `Introduction. ${syntaxSentence}\n\nAnother paragraph.`
   const passage = await (await request.post('/api/passages', { data: material })).json()
+  async function savedForThisPassage() {
+    const entries = await (await request.get('/api/syntax')).json()
+    return entries.filter((entry: { sourceTitle: string, sentence: string }) =>
+      entry.sourceTitle === material.title && entry.sentence === syntaxSentence)
+  }
   let calls = 0, savedId = ''
   const before = await (await request.get('/api/analytics/summary')).json()
   await page.route('**/api/syntax/explain', async route => {
@@ -40,16 +45,18 @@ test('select a sentence, save syntax, revisit it and reuse it while preserving r
     await answer.check()
     const scroll = await page.locator('.questions-pane').evaluate(element => { element.scrollTop = 200; return element.scrollTop })
     await selectSentence(page)
-    await expect(page.getByRole('button', { name: '意味・使い方を見る', exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: '構文を解説する', exact: true }).click()
+    await expect(page.getByRole('button', { name: '意味・使い方', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: '構文解説', exact: true }).click()
     await expect(page.getByRole('heading', { name: '文の骨格', exact: true })).toBeVisible()
     await expect(page.getByText('the committee', { exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: '同じ構文の例文', exact: true })).toBeVisible()
     await expect(page.locator('.questions-pane')).toBeHidden()
-    expect(await (await request.get('/api/syntax')).json()).toEqual([])
+    expect(await savedForThisPassage()).toEqual([])
     await page.getByRole('button', { name: '構文解説を保存する', exact: true }).click()
     await expect(page.getByText('保存しました。', { exact: false })).toBeVisible()
-    savedId = (await (await request.get('/api/syntax')).json())[0].id
+    const saved = await savedForThisPassage()
+    expect(saved).toHaveLength(1)
+    savedId = saved[0].id
     await page.getByRole('button', { name: '設問に戻る', exact: true }).click()
     await expect(answer).toBeChecked()
     expect(await page.locator('.questions-pane').evaluate(element => element.scrollTop)).toBe(scroll)
@@ -62,7 +69,7 @@ test('select a sentence, save syntax, revisit it and reuse it while preserving r
     await expect(page).toHaveURL(new RegExp(`/reading/${passage.id}#paragraph-0$`))
     await page.unroute('**/api/syntax/explain')
     await selectSentence(page)
-    await page.getByRole('button', { name: '構文を解説する', exact: true }).click()
+    await page.getByRole('button', { name: '構文解説', exact: true }).click()
     await expect(page.getByRole('heading', { name: '文の骨格', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '保存済み', exact: true })).toBeDisabled()
     expect(calls).toBe(1)
@@ -84,7 +91,7 @@ test('failed syntax can save its source and retry later without creating a dupli
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`/reading/${passage.id}`)
     await selectSentence(page)
-    await page.getByRole('button', { name: '構文を解説する', exact: true }).click()
+    await page.getByRole('button', { name: '構文解説', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('OPENAI_API_KEY')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByRole('button', { name: '英文と出典だけ保存する', exact: true }).click()

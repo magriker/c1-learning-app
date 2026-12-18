@@ -4,6 +4,7 @@ export interface CreatedPassage {
 }
 
 export interface PassageInput {
+  part?: 1 | 5
   title: string
   text: string
   sourceType: string

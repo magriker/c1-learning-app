@@ -2,6 +2,7 @@ import type { PassageInput } from '../types/materials'
 import { categoryLabels } from './learning'
 
 export const optionLabels = ['A', 'B', 'C', 'D'] as const
+export const clozeMarker = /\[\[(\d+)\]\]/g
 export const difficultyLabels: Record<string, string> = { easy: '易しい', medium: '標準', hard: '難しい' }
 export const sourceLabels: Record<string, string> = { custom: '自作', official: '公式教材', other: 'その他' }
 export const fieldLimits = { title: 200, text: 50000, sourceTitle: 500, sourceReference: 2000, prompt: 2000, option: 2000, explanation: 10000, evidence: 10000 }
@@ -10,11 +11,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-export function emptyPassageInput(): PassageInput {
+function passageQuestionCount(part: 1 | 5) {
+  return part === 1 ? 8 : 6
+}
+
+export function emptyPassageInput(part: 1 | 5 = 5): PassageInput {
   return {
-    title: '', text: '', sourceType: 'custom', sourceTitle: '', sourceReference: '',
-    questions: Array.from({ length: 6 }, () => ({
-      prompt: '', category: '', difficulty: 'medium', explanation: '', evidence: '', correctOptionLabel: '',
+    part, title: '', text: '', sourceType: 'custom', sourceTitle: '', sourceReference: '',
+    questions: Array.from({ length: passageQuestionCount(part) }, () => ({
+      prompt: '', category: part === 1 ? 'vocabulary' : '', difficulty: 'medium', explanation: '', evidence: '', correctOptionLabel: '',
       options: optionLabels.map(label => ({ label, text: '' })),
     })),
   }
@@ -52,14 +57,25 @@ export function validatePassageInput(body: unknown):
   const sourceType = choice(body.sourceType ?? 'custom', 'sourceType', '出典種別', sourceLabels)
   const sourceTitle = text(body.sourceTitle, 'sourceTitle', '出典名', fieldLimits.sourceTitle, false)
   const sourceReference = text(body.sourceReference, 'sourceReference', '出典の場所', fieldLimits.sourceReference, false)
-  if (!Array.isArray(body.questions) || body.questions.length !== 6) {
-    errors.questions = '設問をちょうど6問登録してください。'
+  const part = body.part === 1 ? 1 : 5
+  if (body.part !== undefined && body.part !== 1 && body.part !== 5) {
+    errors.part = 'Part 1またはPart 5を指定してください。'
   }
-  const questions = (Array.isArray(body.questions) ? body.questions.slice(0, 6) : []).map((raw: unknown, index: number) => {
+  const questionCount = passageQuestionCount(part)
+  if (part === 1 && passageText && !errors.text) {
+    const gaps = Array.from(passageText.matchAll(clozeMarker), match => match[1])
+    if (gaps.length !== questionCount || gaps.some((gap, index) => gap !== String(index + 1))) {
+      errors.text = '本文に空欄 [[1]] から [[8]] を順番に1回ずつ入れてください。'
+    }
+  }
+  if (!Array.isArray(body.questions) || body.questions.length !== questionCount) {
+    errors.questions = `設問をちょうど${questionCount}問登録してください。`
+  }
+  const questions = (Array.isArray(body.questions) ? body.questions.slice(0, questionCount) : []).map((raw: unknown, index: number) => {
     const path = `questions.${index}`
     const label = `設問${index + 1}`
     const question = isRecord(raw) ? raw : {}
-    const prompt = text(question.prompt, `${path}.prompt`, `${label}の設問文`, fieldLimits.prompt)
+    const prompt = part === 1 ? `Gap ${index + 1}` : text(question.prompt, `${path}.prompt`, `${label}の設問文`, fieldLimits.prompt)
     const category = choice(question.category, `${path}.category`, `${label}のカテゴリ`, categoryLabels)
     const difficulty = choice(question.difficulty, `${path}.difficulty`, `${label}の難易度`, difficultyLabels)
     const explanation = text(question.explanation, `${path}.explanation`, `${label}の解説`, fieldLimits.explanation)
@@ -80,5 +96,5 @@ export function validatePassageInput(body: unknown):
   })
   return Object.keys(errors).length
     ? { valid: false, errors }
-    : { valid: true, data: { title, text: passageText, sourceType, sourceTitle, sourceReference, questions } }
+    : { valid: true, data: { part, title, text: passageText, sourceType, sourceTitle, sourceReference, questions } }
 }

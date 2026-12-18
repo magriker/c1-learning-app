@@ -2,6 +2,51 @@ import { expect, test } from '@playwright/test'
 
 const sampleId = 'sample-library-of-things-v1'
 
+test('the selection menu stays outside the reading layout and can be dismissed by keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(`/reading/${sampleId}`)
+  await expect(page.locator('.questions input').first()).toBeEnabled()
+  const paragraph = page.locator('#paragraph-0')
+  await page.locator('article').focus()
+  const selected = await paragraph.evaluate(element => {
+    element.scrollIntoView({ block: 'start' })
+    const range = document.createRange()
+    range.setStart(element.firstChild!, 0)
+    range.setEnd(element.firstChild!, 5)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    const { top, bottom } = range.getBoundingClientRect()
+    return { top, bottom }
+  })
+  const menu = page.getByRole('group', { name: '選択した英文の操作' })
+  await expect(menu).toBeVisible()
+  const desktop = (await menu.boundingBox())!
+  const distance = selected.top >= desktop.height + 8
+    ? selected.top - desktop.y - desktop.height
+    : desktop.y - selected.bottom
+  expect(distance).toBeCloseTo(8, 0)
+  await page.keyboard.press('Tab')
+  await expect(menu.getByRole('button', { name: '意味・使い方' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(page.locator('article')).toBeFocused()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await paragraph.evaluate(element => {
+    element.scrollIntoView({ block: 'center' })
+    const range = document.createRange()
+    range.setStart(element.firstChild!, 0)
+    range.setEnd(element.firstChild!, 5)
+    window.getSelection()!.addRange(range)
+  })
+  await expect(menu).toBeVisible()
+  const mobile = (await menu.boundingBox())!
+  expect(844 - mobile.y - mobile.height).toBeCloseTo(8, 0)
+  expect(mobile.x + mobile.width).toBeLessThan(390)
+  await menu.getByRole('button', { name: '選択メニューを閉じる' }).click()
+  await expect(menu).toHaveCount(0)
+})
+
 test('read a saved passage and all six questions from the home page', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -25,7 +70,7 @@ test('read a saved passage and all six questions from the home page', async ({ p
 test('API and SSR payload do not disclose answers, explanations or evidence', async ({ request }) => {
   const list = await request.get('/api/passages')
   expect(list.status()).toBe(200)
-  expect(await list.json()).toEqual([expect.objectContaining({ id: sampleId, questionCount: 6 })])
+  expect(await list.json()).toContainEqual(expect.objectContaining({ id: sampleId, part: 5, questionCount: 6 }))
   const response = await request.get(`/api/passages/${sampleId}`)
   expect(response.status()).toBe(200)
   const passage = await response.json()

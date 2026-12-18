@@ -1,0 +1,1 @@
+ALTER TABLE "Passage" ADD COLUMN "part" INTEGER NOT NULL DEFAULT 5 CHECK ("part" IN (1, 5));

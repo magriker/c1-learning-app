@@ -33,6 +33,7 @@ export type VocabularyContext = {
   passageId: string | null
   sourceTitle: string | null
   isArchived: boolean
+  passagePart?: number
   paragraphIndex: number | null
   startOffset: number | null
   endOffset: number | null

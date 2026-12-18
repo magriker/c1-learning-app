@@ -111,6 +111,6 @@ describe('register and archive learning materials', () => {
     const created = await createPassage(makePassageInput(), database.prisma)
     const list = await listManagedPassages(database.prisma)
     expect(list[0]).toMatchObject({ id: created.id, sourceTitle: 'Original test material', sourceReference: 'Page 1', isArchived: false })
-    expect(Object.keys(list[0]!).sort()).toEqual(['createdAt', 'id', 'isArchived', 'questionCount', 'sourceReference', 'sourceTitle', 'sourceType', 'title'])
+    expect(Object.keys(list[0]!).sort()).toEqual(['createdAt', 'id', 'isArchived', 'part', 'questionCount', 'sourceReference', 'sourceTitle', 'sourceType', 'title'])
   })
 })

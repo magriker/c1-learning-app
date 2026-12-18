@@ -8,7 +8,7 @@ async function fillMaterial(page: Page, input: PassageInput) {
   await page.getByLabel('出典名（任意）', { exact: true }).fill(input.sourceTitle)
   for (const [index, question] of input.questions.entries()) {
     const section = page.locator(`#question-fields-${index + 1}`)
-    await section.getByLabel('設問文（必須）', { exact: true }).fill(question.prompt)
+    if (input.part !== 1) await section.getByLabel('設問文（必須）', { exact: true }).fill(question.prompt)
     await section.getByLabel('カテゴリ（必須）', { exact: true }).selectOption(question.category)
     for (const option of question.options) {
       await section.getByLabel(`選択肢${option.label}（必須）`, { exact: true }).fill(option.text)
@@ -25,6 +25,63 @@ async function waitForHydration(page: Page) {
     return nuxtWindow.useNuxtApp && !nuxtWindow.useNuxtApp().isHydrating
   })
 }
+
+test('register a Part 1 passage, preserve drafts when switching parts, and solve it', async ({ page, request }) => {
+  const title = 'A custom Part 1 exercise'
+  const input = makePassageInput(title)
+  input.part = 1
+  input.text = Array.from({ length: 8 }, (_, index) => `The team made a [[${index + 1}]] after a long discussion.`).join(' ')
+  input.questions.push(...input.questions.slice(0, 2))
+  const translations: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/translations')) {
+      translations.push(request.url())
+    }
+  })
+  await page.goto('/questions/new')
+  const part = page.getByLabel('パート', { exact: true })
+  const titleInput = page.getByLabel('タイトル（任意）', { exact: true })
+  const body = page.getByLabel('本文（必須）', { exact: true })
+  const submit = page.getByRole('button', { name: '教材を登録する', exact: true })
+  await expect(part).toHaveValue('5')
+  await titleInput.fill('Part 5 draft')
+  await part.selectOption('1')
+  await expect(page.getByRole('heading', { name: '空欄8', exact: true })).toBeVisible()
+  await expect(page.getByLabel('設問文（必須）', { exact: true })).toHaveCount(0)
+  await expect(body).toHaveAccessibleDescription(/\[\[1\]\] から \[\[8\]\]/)
+  await fillMaterial(page, input)
+  await part.selectOption('5')
+  await expect(titleInput).toHaveValue('Part 5 draft')
+  await expect(page.getByLabel('設問文（必須）', { exact: true })).toHaveCount(6)
+  await part.selectOption('1')
+  await expect(titleInput).toHaveValue(title)
+  await expect(page.locator('#question-fields-8').getByLabel('正答（必須）')).toHaveValue(input.questions[7]!.correctOptionLabel)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await body.fill(input.text.replace('[[8]]', '[[7]]'))
+  await submit.press('Enter')
+  await expect(page.getByRole('alert')).toBeFocused()
+  await expect(body).toHaveAccessibleDescription(/順番に1回ずつ入れてください/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await body.fill(input.text)
+  const responsePromise = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/passages')
+  await submit.press('Enter')
+  const response = await responsePromise
+  expect(response.status()).toBe(201)
+  const { id } = await response.json()
+  await expect(page.getByRole('status').filter({ hasText: '教材を登録しました' })).toBeFocused()
+  const practice = await (await request.get(`/api/passages/${id}`)).json()
+  expect(practice).toMatchObject({ part: 1, title, text: input.text })
+  expect(practice.questions).toHaveLength(8)
+  await page.getByRole('link', { name: '登録した教材を解く →' }).click()
+  await expect(page.getByRole('button', { name: '空欄8の設問へ移動' })).toBeVisible()
+  for (let index = 0; index < 8; index++) {
+    await page.locator('.questions > li').nth(index).getByRole('radio').nth(1).check()
+  }
+  await page.getByRole('button', { name: '8問まとめて回答する' }).click()
+  await expect(page.getByRole('heading', { name: '採点結果：8問中8問正解' })).toBeVisible()
+  expect(translations).toEqual([])
+})
 
 test('register in the form, solve, review history and archive without deleting records', async ({ page, request }) => {
   test.setTimeout(60000)

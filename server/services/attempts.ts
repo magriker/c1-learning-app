@@ -1,6 +1,7 @@
 import type { SubmissionResult } from '../../shared/types/attempts'
 import type { PrismaClient } from '../generated/prisma/client'
 import { getPrisma } from '../utils/prisma'
+import { completeClozeText } from './cloze-review'
 
 export class SubmissionError extends Error {
   constructor(public statusCode: 400 | 404 | 409, message: string) {
@@ -41,11 +42,13 @@ export async function submitPassageAnswers(body: unknown, prisma: PrismaClient =
       where: { id: submission.passageId, isArchived: false },
       select: {
         id: true,
+        part: true,
+        text: true,
         questions: {
           where: { isArchived: false },
           orderBy: { order: 'asc' },
           select: {
-            id: true, category: true, explanation: true, evidence: true,
+            id: true, order: true, category: true, explanation: true, evidence: true,
             options: { select: { id: true, label: true, text: true, isCorrect: true } },
           },
         },
@@ -74,6 +77,14 @@ export async function submitPassageAnswers(body: unknown, prisma: PrismaClient =
         evidence: question.evidence,
       }
     })
+    const completedText = passage.part === 1
+      ? completeClozeText(passage.text, new Map(results.map((result, index) => [
+        passage.questions[index]!.order, result.correctOption.text,
+      ])))
+      : null
+    if (passage.part === 1 && completedText === null) {
+      throw new SubmissionError(409, '教材の空欄設定を確認する必要があります。')
+    }
     const answeredAt = new Date()
     await transaction.attempt.createMany({
       data: results.map((result, index) => ({
@@ -89,6 +100,7 @@ export async function submitPassageAnswers(body: unknown, prisma: PrismaClient =
       answeredAt: answeredAt.toISOString(),
       totalQuestions: results.length,
       correctCount: results.filter(result => result.isCorrect).length,
+      ...(completedText !== null ? { completedText } : {}),
       results,
     }
   })

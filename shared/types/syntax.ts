@@ -21,6 +21,7 @@ export type SyntaxPreview = {
   contextText: string
   sourceTitle: string
   isArchived: boolean
+  passagePart?: number
   analysis: SyntaxAnalysis | null
   model: string | null
   savedId: string | null

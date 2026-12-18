@@ -11,7 +11,7 @@ export default defineNuxtConfig({
       meta: [
         {
           name: 'description',
-          content: 'Cambridge C1 AdvancedのReading and Use of English Part 5を学習する個人用アプリ。',
+          content: 'Cambridge C1 AdvancedのReading and Use of English Part 1とPart 5を学習する個人用アプリ。',
         },
       ],
     },

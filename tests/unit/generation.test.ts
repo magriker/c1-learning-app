@@ -18,6 +18,21 @@ function validOutput() {
 
 const responseFor = (body: unknown) => ({ status: 'completed' as const, output_text: JSON.stringify(body) })
 
+function validPartOneOutput() {
+  const { title, questions } = validOutput()
+  const fillers = 'The volunteers looked for practical ways to support local people and keep their plans on track.'
+  return {
+    title,
+    paragraphs: [
+      Array.from({ length: 4 }, (_, i) => `${fillers} The project aimed to [[${i + 1}]].`).join(' '),
+      Array.from({ length: 4 }, (_, i) => `${fillers} The team decided to [[${i + 5}]] this time.`).join(' '),
+    ],
+    questions: [...questions, ...questions.slice(0, 2)].map(({ difficulty, options, correctOptionLabel, explanation }) => ({
+      difficulty, options, correctOptionLabel, explanation,
+    })),
+  }
+}
+
 describe('GPT-6 Luna passage generation', () => {
   it('uses the requested canonical model, a bounded nonstored request and a validated draft', async () => {
     const raw = { ...validOutput(), sourceType: 'official', sourceTitle: 'Claimed official material' }
@@ -53,12 +68,46 @@ describe('GPT-6 Luna passage generation', () => {
     })
   })
 
+  it('generates Part 1 with its eight-gap schema and applies the selected part on the server', async () => {
+    const raw = validPartOneOutput()
+    const createResponse = vi.fn(async () => responseFor({ ...raw, part: 5 }))
+    const { draft } = await generatePassageDraft({ topic: 'Community projects', part: 1 }, { apiKey: 'test-key', createResponse })
+    expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: expect.stringContaining('Part 1 practice material'),
+      text: { format: expect.objectContaining({
+        schema: expect.objectContaining({
+          properties: expect.objectContaining({ questions: expect.objectContaining({ minItems: 8, maxItems: 8 }) }),
+        }),
+      }) },
+    }))
+    expect(draft.part).toBe(1)
+    expect(draft.text).toBe(raw.paragraphs.join('\n\n'))
+    expect(draft.questions.map(question => question.prompt)).toEqual(Array.from({ length: 8 }, (_, i) => `Gap ${i + 1}`))
+    expect(draft.questions.every(question => question.category === 'vocabulary')).toBe(true)
+  })
+
+  it('rejects invalid Part 1 markers, question count, answer keys and duplicate choices', async () => {
+    const raw = validPartOneOutput()
+    const cases = [
+      [{ ...raw, paragraphs: raw.paragraphs.map(p => p.replace('[[8]]', '[[7]]')) }, 'INVALID_DRAFT'],
+      [{ ...raw, questions: raw.questions.slice(0, 7) }, 'INVALID_DRAFT'],
+      [{ ...raw, questions: raw.questions.map(q => ({ ...q, correctOptionLabel: 'E' })) }, 'INVALID_DRAFT'],
+      [{ ...raw, questions: raw.questions.map(q => ({ ...q, options: q.options.map(o => ({ ...o, text: 'Repeated option' })) })) }, 'DUPLICATE_OPTIONS'],
+    ] as const
+    for (const [body, code] of cases) {
+      await expect(generatePassageDraft({ topic: 'Community projects', part: 1 }, {
+        apiKey: 'test-key', createResponse: async () => responseFor(body),
+      })).rejects.toMatchObject({ statusCode: 502, code })
+    }
+  })
+
   it('rejects invalid topics or missing configuration without making a provider request', async () => {
     const createResponse = vi.fn(async () => responseFor(validOutput()))
     for (const body of [null, {}, { topic: '' }, { topic: '   ' }, { topic: 123 }, { topic: 'a'.repeat(201) }]) {
       await expect(generatePassageDraft(body, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ statusCode: 400 })
     }
     await expect(generatePassageDraft({ topic: 'Environment' }, { apiKey: '', createResponse })).rejects.toMatchObject({ statusCode: 503 })
+    await expect(generatePassageDraft({ topic: 'Environment', part: 7 }, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_PART' })
     expect(createResponse).not.toHaveBeenCalled()
   })
 

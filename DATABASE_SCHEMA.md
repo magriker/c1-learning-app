@@ -4,7 +4,7 @@
 - 状態: 草案
 - データベース: SQLite
 - ORM: Prisma
-- 対象範囲: Reading and Use of English Part 5のMVP
+- 対象範囲: Reading and Use of English Part 5およびPart 1の演習
 
 ## 1. 設計方針
 
@@ -15,7 +15,9 @@ MVPでは、次の4種類の情報を保存する。
 3. **QuestionOption（選択肢）:** 4つの選択肢（A〜D）のうちの1つ。
 4. **Attempt（回答履歴）:** 学習者が送信した1回の回答。
 
-Part 5の文章には通常、複数の設問がある。そのため本文は1件だけ保存し、設問を関連付ける。各設問の行に同じ本文を繰り返し保存しない。
+本文は1件だけ保存し、設問を関連付ける。`Passage.part` は1または5で、既存教材の既定値は5。Part 1では本文内の `[[1]]`〜`[[8]]` が `Question.order` に対応する。
+
+Part 1の解説に使う選択位置は、正答を入れた段落内のUTF-16位置とする。保存した文脈には完成した段落と教材IDを記録し、空欄付きの教材本文はそのまま保持する。
 
 このMVPでは、AIプロンプト、生成問題、苦手分野、他の試験技能のための専用テーブルは不要とする。
 追加機能の単語帳には§10の2テーブルを使用する。
@@ -165,6 +167,7 @@ datasource db {
 
 model Passage {
   id              String     @id @default(cuid())
+  part            Int        @default(5)
   title           String?
   text            String
   sourceType      String     @default("custom")

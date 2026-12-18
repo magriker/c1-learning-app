@@ -8,6 +8,7 @@ export interface HistoryEntry {
   questionOrder: number
   prompt: string
   passageId: string
+  passagePart: number
   passageTitle: string | null
   isArchived: boolean
 }

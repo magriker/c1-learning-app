@@ -53,7 +53,7 @@ describe('saved history and learning progress', () => {
       expect(history.entries[0]!.prompt).toBeTruthy()
       expect(Object.keys(history.entries[0]!).sort()).toEqual([
         'answeredAt', 'categorySnapshot', 'id', 'isArchived', 'isCorrect', 'passageId',
-        'passageTitle', 'prompt', 'questionId', 'questionOrder', 'selectedOptionLabel',
+        'passagePart', 'passageTitle', 'prompt', 'questionId', 'questionOrder', 'selectedOptionLabel',
       ])
       expect((await getLearningSummary(reopened)).totalAttempts).toBe(1)
     } finally { await reopened.$disconnect() }

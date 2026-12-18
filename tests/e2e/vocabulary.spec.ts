@@ -6,6 +6,7 @@ const contextText = 'We must take local conditions into account before introduci
 async function selectText(page: Page, text: string) {
   await expect(page.locator('.questions input').first()).toBeEnabled()
   await page.locator('#paragraph-0').evaluate(paragraph => paragraph.scrollIntoView({ block: 'start' }))
+  const paragraphBefore = await page.locator('#paragraph-0').boundingBox()
   const points = await page.locator('#paragraph-0').evaluate((paragraph, selectedText) => {
     const textNode = paragraph.firstChild!, start = paragraph.textContent!.indexOf(selectedText)
     const first = document.createRange(), last = document.createRange()
@@ -19,7 +20,8 @@ async function selectText(page: Page, text: string) {
   await page.mouse.move(points.x2, points.y2, { steps: 12 })
   await page.mouse.up()
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(text)
-  await expect(page.getByRole('button', { name: '意味・使い方を見る', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '意味・使い方', exact: true })).toBeVisible()
+  expect(await page.locator('#paragraph-0').boundingBox()).toEqual(paragraphBefore)
 }
 
 test('drag a word, inspect an explanation, save it and revisit it without losing answers or scroll', async ({ page, request }) => {
@@ -44,7 +46,7 @@ test('drag a word, inspect an explanation, save it and revisit it without losing
     await choice.check()
     const scroll = await page.locator('.questions-pane').evaluate(element => { element.scrollTop = 180; return element.scrollTop })
     await selectText(page, 'account')
-    await page.getByRole('button', { name: '意味・使い方を見る', exact: true }).click()
+    await page.getByRole('button', { name: '意味・使い方', exact: true }).click()
     await expect(page.getByRole('heading', { name: '今回の文脈', exact: true })).toBeVisible()
     await expect(page.getByText('〜を考慮に入れる', { exact: false })).toBeVisible()
     await expect(page.locator('.questions-pane')).toBeHidden()
@@ -115,7 +117,7 @@ test('phrases work in the mobile panel and invalid source requests are rejected'
   await page.goto(`/reading/${sampleId}`)
   await page.route('**/api/vocabulary/explain', route => route.fulfill({ status: 503, json: { data: { message: 'テスト用の生成失敗' } } }))
   await selectText(page, 'library of things')
-  await page.getByRole('button', { name: '意味・使い方を見る', exact: true }).click()
+  await page.getByRole('button', { name: '意味・使い方', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('テスト用の生成失敗')
   await expect(page.getByRole('button', { name: '設問に戻る', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -149,7 +151,7 @@ test('keeps a successful context and retries only failed general content, then s
   expect(detail.contexts[0].explanation.meaning).toBe('立ち直る力')
   await page.getByRole('button', { name: '単語そのものの解説を再試行する', exact: true }).click()
   await expect(page.getByRole('heading', { name: '名詞：説明・記述', exact: true })).toBeVisible()
-  await expect(page.getByText('立ち直る力', { exact: false })).toBeVisible()
+  await expect(page.locator('.vocabulary-explanation').getByText('立ち直る力', { exact: false })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(calls).toEqual({ cached: 1, context: 1, general: 2 })
   await page.getByRole('button', { name: '解説と単語を保存する', exact: true }).click()

@@ -8,7 +8,7 @@ const historySelect = {
   question: {
     select: {
       id: true, order: true, prompt: true, isArchived: true,
-      passage: { select: { id: true, title: true, isArchived: true } },
+      passage: { select: { id: true, part: true, title: true, isArchived: true } },
     },
   },
 } satisfies Prisma.AttemptSelect
@@ -27,6 +27,7 @@ function historyEntry(attempt: StoredHistoryEntry): HistoryEntry {
     questionOrder: attempt.question.order,
     prompt: attempt.question.prompt,
     passageId: attempt.question.passage.id,
+    passagePart: attempt.question.passage.part,
     passageTitle: attempt.question.passage.title,
     isArchived: attempt.question.isArchived || attempt.question.passage.isArchived,
   }

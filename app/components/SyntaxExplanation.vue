@@ -34,6 +34,6 @@ defineProps<{ preview: SyntaxPreview }>()
     </template>
     <p v-else>構文解説はまだありません。</p>
     <p v-if="preview.isArchived" class="muted">出典の教材はアーカイブ済みです。</p>
-    <NuxtLink v-else :to="`/reading/${preview.input.passageId}#paragraph-${preview.input.paragraphIndex}`">元の教材・段落を見る →</NuxtLink>
+    <NuxtLink v-else :to="`/reading/${preview.input.passageId}${preview.passagePart === 1 ? '?review=1' : ''}#paragraph-${preview.input.paragraphIndex}`">元の教材・段落を見る →</NuxtLink>
   </div>
 </template>

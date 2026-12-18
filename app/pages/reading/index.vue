@@ -1,22 +1,28 @@
 <script setup lang="ts">
 useHead({ title: '文章を選ぶ | C1 English Learning App' })
 const { data: passages, status, error, refresh } = await useFetch('/api/passages')
+const route = useRoute()
+const part = computed(() => route.query.part === '1' ? 1 : 5)
+const visiblePassages = computed(() => passages.value?.filter(passage => passage.part === part.value))
 </script>
 
 <template>
   <main class="page">
     <NuxtLink class="back-link" to="/">← ホーム</NuxtLink>
-    <p class="eyebrow">Reading and Use of English — Part 5</p>
+    <p class="eyebrow">Reading and Use of English</p>
     <h1>文章を選ぶ</h1>
-    <p>読みたい文章を選んで、本文と4択問題を確認しましょう。</p>
+    <nav class="page-links practice-part-links" aria-label="練習するパート">
+      <NuxtLink to="/reading?part=1" :aria-current-value="part === 1 ? 'page' : 'false'">Part 1 · 4択穴埋め</NuxtLink>
+      <NuxtLink to="/reading" :aria-current-value="part === 5 ? 'page' : 'false'">Part 5 · 長文読解</NuxtLink>
+    </nav>
     <p v-if="status === 'pending'" role="status">教材を読み込んでいます…</p>
     <div v-else-if="error" role="alert" class="card error">
       <p>教材一覧を読み込めませんでした。しばらくしてから再度お試しください。</p>
       <button type="button" @click="refresh()">再読み込み</button>
     </div>
-    <p v-else-if="!passages?.length" class="card">現在利用できる教材はありません。</p>
+    <p v-else-if="!visiblePassages?.length" class="card">Part {{ part }}で現在利用できる教材はありません。</p>
     <ul v-else class="passage-list">
-      <li v-for="passage in passages" :key="passage.id" class="card">
+      <li v-for="passage in visiblePassages" :key="passage.id" class="card">
         <h2>
           <NuxtLink :to="`/reading/${passage.id}`">{{ passage.title || 'タイトルなし' }}</NuxtLink>
         </h2>

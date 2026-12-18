@@ -12,6 +12,7 @@ export async function listPracticePassages(prisma: PrismaClient = getPrisma()) {
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     select: {
       id: true,
+      part: true,
       title: true,
       sourceTitle: true,
       _count: { select: { questions: { where: { isArchived: false } } } },
@@ -29,6 +30,7 @@ export async function getPracticePassage(id: string, prisma: PrismaClient = getP
     where: { ...availablePassage, id },
     select: {
       id: true,
+      part: true,
       title: true,
       text: true,
       sourceTitle: true,

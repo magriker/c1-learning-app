@@ -120,7 +120,7 @@ export async function explainVocabulary(
   }
   return {
     term: input.term, general,
-    context: input.source.text ? { ...input.source, isArchived: input.isArchived, id: savedContext?.id, explanation, paragraphTranslation: input.paragraphTranslation } : null,
+    context: input.source.text ? { ...input.source, isArchived: input.isArchived, passagePart: input.passagePart, id: savedContext?.id, explanation, paragraphTranslation: input.paragraphTranslation } : null,
     savedWordId: existing?.id || null, model,
   }
 }
