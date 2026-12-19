@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { emptyPassageInput } from '../../shared/utils/passage-input'
 import { makePassageInput } from '../helpers/material'
 
 function generatedDraft() {
@@ -101,6 +102,56 @@ test('generate and revise a Part 1 draft before explicitly registering the eight
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Reviewed cloze practice')
     await expect(page.locator('article')).toContainText('after a long discussion')
     await expect(page.getByRole('button', { name: /空欄\dの設問へ移動/ })).toHaveCount(8)
+  } finally { await request.delete(`/api/passages/${id}`) }
+})
+
+test('generate Part 2, review and edit an alternative, and register only on submit', async ({ page, request }) => {
+  const draft = emptyPassageInput(2)
+  draft.title = 'A generated open cloze'
+  draft.text = Array.from({ length: 8 }, (_, index) => `It was not [[${index + 1}]] then that we understood.`).join(' ')
+  draft.questions.forEach((question, index) => {
+    question.acceptedWords = index === 0 ? ['until', 'till'] : ['until']
+    question.explanation = 'It was not until ... that ... は強調構文です。'
+  })
+  const before = await (await request.get('/api/management/passages')).json()
+  await page.route('**/api/generation/passages', async route => {
+    expect(route.request().postDataJSON()).toEqual({ part: 2, topic: 'Community projects' })
+    await route.fulfill({ json: { draft, model: 'gpt-6-luna' } })
+  })
+  await page.goto('/questions/new')
+  await page.getByLabel('パート', { exact: true }).selectOption('2')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const answers = page.getByLabel('正答（必須）', { exact: true })
+  const generate = page.getByRole('button', { name: 'テーマから教材を生成する', exact: true })
+  await answers.first().fill('existing')
+  await page.getByLabel('テーマ（必須）', { exact: true }).fill('Community projects')
+  await generate.press('Enter')
+  await page.getByRole('button', { name: '今の入力を残す' }).click()
+  await expect(answers.first()).toHaveValue('existing')
+  await generate.press('Enter')
+  await page.getByRole('button', { name: '生成結果で置き換える' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '生成した下書きを読み込みました' })).toBeFocused()
+  await expect(answers).toHaveCount(8)
+  await expect(answers.first()).toHaveValue('until, till')
+  await expect(answers.last()).toHaveValue('until')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  expect((await (await request.get('/api/management/passages')).json()).length).toBe(before.length)
+
+  await answers.last().fill('until, till')
+  await page.getByLabel('解説（必須）', { exact: true }).last().fill('until と till の両方が使えます。')
+  const responsePromise = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/passages')
+  await page.getByRole('button', { name: '教材を登録する', exact: true }).press('Enter')
+  const response = await responsePromise
+  expect(response.status()).toBe(201)
+  const { id } = await response.json()
+  try {
+    await page.getByRole('link', { name: '登録した教材を解く →' }).click()
+    const inputs = page.getByRole('textbox', { name: /空欄\dの回答/ })
+    await expect(inputs).toHaveCount(8)
+    for (let index = 0; index < 8; index++) await inputs.nth(index).fill(index === 7 ? 'till' : 'until')
+    await page.getByRole('button', { name: '8問まとめて回答する' }).click()
+    await expect(page.getByRole('heading', { name: '採点結果：8問中8問正解' })).toBeVisible()
+    await expect(page.getByText('until と till の両方が使えます。', { exact: true })).toBeVisible()
   } finally { await request.delete(`/api/passages/${id}`) }
 })
 

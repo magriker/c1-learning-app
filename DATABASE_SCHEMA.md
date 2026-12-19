@@ -4,7 +4,7 @@
 - 状態: 草案
 - データベース: SQLite
 - ORM: Prisma
-- 対象範囲: Reading and Use of English Part 5およびPart 1の演習
+- 対象範囲: Reading and Use of English Part 1・2・5の演習
 
 ## 1. 設計方針
 
@@ -15,9 +15,11 @@ MVPでは、次の4種類の情報を保存する。
 3. **QuestionOption（選択肢）:** 4つの選択肢（A〜D）のうちの1つ。
 4. **Attempt（回答履歴）:** 学習者が送信した1回の回答。
 
-本文は1件だけ保存し、設問を関連付ける。`Passage.part` は1または5で、既存教材の既定値は5。Part 1では本文内の `[[1]]`〜`[[8]]` が `Question.order` に対応する。
+本文は1件だけ保存し、設問を関連付ける。`Passage.part` は1・2・5のいずれかで、既定値は5。Part 1・2では本文内の `[[1]]`〜`[[8]]` が `Question.order` に対応する。
 
-Part 1の解説に使う選択位置は、正答を入れた段落内のUTF-16位置とする。保存した文脈には完成した段落と教材IDを記録し、空欄付きの教材本文はそのまま保持する。
+Part 2の正答は `Question.acceptedWordsJson` に文字列の配列で保存する。Part 2は選択肢を使わず、入力語を `Attempt.enteredWord` に、Part 1・5は選択したラベルを `Attempt.selectedOptionLabel` に保存する。いずれか一方だけを設定する。
+
+Part 1・2の解説に使う選択位置は、正答を入れた段落内のUTF-16位置とする。保存した文脈には完成した段落と教材IDを記録し、空欄付きの教材本文はそのまま保持する。
 
 このMVPでは、AIプロンプト、生成問題、苦手分野、他の試験技能のための専用テーブルは不要とする。
 追加機能の単語帳には§10の2テーブルを使用する。
@@ -110,7 +112,8 @@ Passage 1 ─────── * Question 1 ─────── * QuestionOpt
 | --- | --- | --- | --- |
 | id | String | はい | 主キー |
 | questionId | String | はい | Questionへの外部キー |
-| selectedOptionLabel | String | はい | 選択したラベル（`A`〜`D`） |
+| selectedOptionLabel | String? | 4択の場合 | 選択したラベル（`A`〜`D`） |
+| enteredWord | String? | 記述式の場合 | 入力語（前後の空白を除いた表記） |
 | isCorrect | Boolean | はい | サーバー側で判定した正誤 |
 | categorySnapshot | String | はい | 回答時点のカテゴリ |
 | answeredAt | DateTime | はい | 回答送信日時 |
@@ -185,6 +188,7 @@ model Question {
   passageId   String
   order       Int
   prompt      String
+  acceptedWordsJson String?
   explanation String
   evidence    String?
   difficulty  String           @default("medium")
@@ -219,7 +223,8 @@ model QuestionOption {
 model Attempt {
   id                  String   @id @default(cuid())
   questionId          String
-  selectedOptionLabel String
+  selectedOptionLabel String?
+  enteredWord         String?
   isCorrect           Boolean
   categorySnapshot    String
   answeredAt          DateTime @default(now())

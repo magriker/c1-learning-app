@@ -33,6 +33,18 @@ function validPartOneOutput() {
   }
 }
 
+function validPartTwoOutput() {
+  const { title, paragraphs } = validPartOneOutput()
+  return {
+    title,
+    paragraphs,
+    questions: Array.from({ length: 8 }, (_, index) => ({
+      acceptedWords: index === 0 ? ['until', 'till'] : ['until'],
+      explanation: 'until と till は時を表す接続詞です。',
+    })),
+  }
+}
+
 describe('GPT-6 Luna passage generation', () => {
   it('uses the requested canonical model, a bounded nonstored request and a validated draft', async () => {
     const raw = { ...validOutput(), sourceType: 'official', sourceTitle: 'Claimed official material' }
@@ -98,6 +110,42 @@ describe('GPT-6 Luna passage generation', () => {
       await expect(generatePassageDraft({ topic: 'Community projects', part: 1 }, {
         apiKey: 'test-key', createResponse: async () => responseFor(body),
       })).rejects.toMatchObject({ statusCode: 502, code })
+    }
+  })
+
+  it('requests C1 open cloze and retains one or more accepted answers in the Part 2 draft', async () => {
+    const raw = validPartTwoOutput()
+    const createResponse = vi.fn(async () => responseFor(raw))
+    const { draft } = await generatePassageDraft({ topic: 'Community projects', part: 2 }, { apiKey: 'test-key', createResponse })
+    expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: expect.stringMatching(/Part 2 \(Open Cloze\)[\s\S]*CEFR C1-level passage/),
+      text: { format: expect.objectContaining({
+        schema: expect.objectContaining({
+          properties: expect.objectContaining({ questions: expect.objectContaining({ minItems: 8, maxItems: 8 }) }),
+        }),
+      }) },
+    }))
+    expect(draft.part).toBe(2)
+    expect(draft.text).toBe(raw.paragraphs.join('\n\n'))
+    expect(draft.questions).toHaveLength(8)
+    expect(draft.questions[0]).toMatchObject({ acceptedWords: ['until', 'till'], explanation: raw.questions[0]!.explanation, options: [] })
+    expect(draft.questions[1]?.acceptedWords).toEqual(['until'])
+  })
+
+  it('rejects invalid Part 2 gaps, missing explanations and malformed alternative answers', async () => {
+    const raw = validPartTwoOutput()
+    const cases = [
+      { ...raw, paragraphs: raw.paragraphs.map(paragraph => paragraph.replace('[[8]]', '[[7]]')) },
+      { ...raw, questions: raw.questions.slice(0, 7) },
+      { ...raw, questions: [{ ...raw.questions[0], explanation: '' }, ...raw.questions.slice(1)] },
+      ...[[], ['until then'], ['until', 'UNTIL']].map(acceptedWords => ({
+        ...raw, questions: [{ ...raw.questions[0], acceptedWords }, ...raw.questions.slice(1)],
+      })),
+    ]
+    for (const body of cases) {
+      await expect(generatePassageDraft({ topic: 'Community projects', part: 2 }, {
+        apiKey: 'test-key', createResponse: async () => responseFor(body),
+      })).rejects.toMatchObject({ statusCode: 502, code: 'INVALID_DRAFT' })
     }
   })
 

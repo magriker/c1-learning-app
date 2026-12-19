@@ -5,6 +5,7 @@ import { vocabularyLimits } from '../../shared/types/vocabulary'
 import { isVocabularyExplanation, isVocabularyGeneral, normalizeVocabularyTerm } from '../../shared/utils/vocabulary'
 import { getPrisma } from '../utils/prisma'
 import { readPassageTranslations } from '../utils/passage-translations'
+import { isClozePart } from '../../shared/utils/passage-input'
 import { getCompletedClozeText } from './cloze-review'
 
 export class VocabularyError extends Error {
@@ -33,8 +34,8 @@ export async function resolveVocabularyInput(body: unknown, prisma: PrismaClient
     if (!passage) throw new VocabularyError(404, '出典の教材が見つかりません。')
     paragraphIndex = input.paragraphIndex as number
     startOffset = input.startOffset as number; endOffset = input.endOffset as number
-    const sourceText = passage.part === 1 ? await getCompletedClozeText(passage, prisma) : passage.text
-    if (sourceText === null) throw new VocabularyError(403, 'Part 1は、全問に回答した後の本文から解説できます。', 'PASSAGE_NOT_COMPLETED')
+    const sourceText = isClozePart(passage.part) ? await getCompletedClozeText(passage, prisma) : passage.text
+    if (sourceText === null) throw new VocabularyError(403, '全問に回答した後の本文から解説できます。', 'PASSAGE_NOT_COMPLETED')
     const paragraph = sourceText.split(/\n\s*\n/)[paragraphIndex]
     if (paragraphIndex < 0 || !paragraph || startOffset < 0 || endOffset <= startOffset || endOffset > paragraph.length
       || normalizeVocabularyTerm(paragraph.slice(startOffset, endOffset)) !== normalizeVocabularyTerm(term)) {

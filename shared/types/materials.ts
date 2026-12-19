@@ -3,8 +3,10 @@ export interface CreatedPassage {
   title: string | null
 }
 
+export type PassagePart = 1 | 2 | 5
+
 export interface PassageInput {
-  part?: 1 | 5
+  part?: PassagePart
   title: string
   text: string
   sourceType: string
@@ -17,6 +19,7 @@ export interface PassageInput {
     explanation: string
     evidence: string
     correctOptionLabel: string
+    acceptedWords?: string[]
     options: { label: string, text: string }[]
   }[]
 }

@@ -48,7 +48,7 @@ const { data: summary, status, error, refresh } = await useFetch('/api/analytics
             <thead><tr><th scope="col">カテゴリ</th><th scope="col">回答数</th><th scope="col">正答数</th><th scope="col">正答率</th></tr></thead>
             <tbody>
               <tr v-for="category in summary.categories" :key="category.category">
-                <th scope="row">{{ categoryLabels[category.category] || category.category }}</th>
+                <th scope="row">{{ category.category === 'grammar' ? '文法' : categoryLabels[category.category] || category.category }}</th>
                 <td>{{ category.attemptCount }}件</td><td>{{ category.correctCount }}件</td><td>{{ formatAccuracy(category.accuracy) }}</td>
               </tr>
             </tbody>

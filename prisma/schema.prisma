@@ -29,6 +29,7 @@ model Question {
   passageId   String
   order       Int
   prompt      String
+  acceptedWordsJson String?
   explanation String
   evidence    String?
   difficulty  String           @default("medium")
@@ -61,7 +62,8 @@ model QuestionOption {
 model Attempt {
   id                  String   @id @default(cuid())
   questionId          String
-  selectedOptionLabel String
+  selectedOptionLabel String?
+  enteredWord         String?
   isCorrect           Boolean
   categorySnapshot    String
   answeredAt          DateTime @default(now())

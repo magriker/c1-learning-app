@@ -2,11 +2,13 @@ import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { seedSample } from '../prisma/seed-data'
 import { seedPartOneSample } from '../prisma/seed-part-one'
+import { seedPartTwoSample } from '../prisma/seed-part-two'
 import { createTestDatabase } from './helpers/database'
 
 const database = await createTestDatabase()
 await seedSample(database.prisma)
 await seedPartOneSample(database.prisma)
+await seedPartTwoSample(database.prisma)
 await database.prisma.$disconnect()
 
 const server = spawn(process.execPath, [

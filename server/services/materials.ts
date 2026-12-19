@@ -20,7 +20,8 @@ export async function createPassage(body: unknown, prisma: PrismaClient = getPri
         create: input.questions.map((question, index) => ({
           order: index + 1, prompt: question.prompt, category: question.category,
           difficulty: question.difficulty, explanation: question.explanation, evidence: question.evidence || null,
-          options: {
+          acceptedWordsJson: input.part === 2 ? JSON.stringify(question.acceptedWords) : null,
+          options: input.part === 2 ? undefined : {
             create: question.options.map((option, optionIndex) => ({
               label: option.label, text: option.text, order: optionIndex + 1,
               isCorrect: option.label === question.correctOptionLabel,

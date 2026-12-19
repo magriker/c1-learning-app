@@ -7,8 +7,8 @@ export default defineEventHandler(async (event) => {
   if (!id || id.length > 200) throw createError({ statusCode: 400 })
   const prisma = getPrisma()
   const passage = await prisma.passage.findFirst({
-    where: { id, part: 1, isArchived: false },
-    select: { id: true, text: true },
+    where: { id, part: { in: [1, 2] }, isArchived: false },
+    select: { id: true, part: true, text: true },
   })
   if (!passage) throw createError({ statusCode: 404 })
   const text = await getCompletedClozeText(passage, prisma)

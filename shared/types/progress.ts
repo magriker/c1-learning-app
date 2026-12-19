@@ -1,7 +1,8 @@
 export interface HistoryEntry {
   id: string
   answeredAt: string
-  selectedOptionLabel: string
+  selectedOptionLabel: string | null
+  enteredWord?: string
   isCorrect: boolean
   categorySnapshot: string
   questionId: string

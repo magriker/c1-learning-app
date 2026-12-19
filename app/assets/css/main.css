@@ -114,6 +114,24 @@ td { white-space: nowrap; }
 .reading-text p:target { background: var(--color-selected); }
 .reading-text ::selection { background: #c9dfcf; color: var(--color-primary); }
 .cloze-gap { min-width: 44px; padding: 0 var(--space-2); font-family: var(--font-ui); font-size: 0.875rem; }
+.cloze-input { display: inline-flex; align-items: baseline; gap: var(--space-1); max-width: 100%; padding-inline: var(--space-1); color: var(--color-primary); }
+.cloze-input > span { font-family: var(--font-ui); font-size: 0.875rem; font-weight: 600; }
+.cloze-input input {
+  width: 5rem;
+  max-width: 100%;
+  min-height: 1.75rem;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-text-muted);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+  line-height: 1.25;
+}
+.cloze-input input[aria-invalid="true"] { border-color: var(--color-danger); }
+@media (pointer: coarse) {
+  .cloze-input input { min-height: 44px; }
+}
 .practice-part-links a[aria-current="page"] { background: var(--color-selected); border-color: var(--color-primary); text-decoration: underline; }
 .reading-sidebar { min-width: 0; position: sticky; top: var(--space-4); }
 .questions-pane, .vocabulary-panel { max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }

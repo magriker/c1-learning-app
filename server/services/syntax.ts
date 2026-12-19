@@ -3,6 +3,7 @@ import type { PrismaClient } from '../generated/prisma/client'
 import type { SyntaxInput, SyntaxPreview } from '../../shared/types/syntax'
 import { syntaxMaxLength } from '../../shared/types/syntax'
 import { isSyntaxAnalysis } from '../../shared/utils/syntax'
+import { isClozePart } from '../../shared/utils/passage-input'
 import { getPrisma } from '../utils/prisma'
 import { getCompletedClozeText } from './cloze-review'
 
@@ -20,8 +21,8 @@ export async function resolveSyntaxInput(body: unknown, prisma: PrismaClient) {
   const passage = await prisma.passage.findUnique({ where: { id: value.passageId }, select: { id: true, part: true, text: true, title: true, isArchived: true } })
   if (!passage) throw new SyntaxError(404, '出典の教材が見つかりません。', 'SOURCE_NOT_FOUND')
   const input: SyntaxInput = { sentence: value.sentence.trim(), passageId: passage.id, paragraphIndex: value.paragraphIndex as number, startOffset: value.startOffset as number, endOffset: value.endOffset as number }
-  const sourceText = passage.part === 1 ? await getCompletedClozeText(passage, prisma) : passage.text
-  if (sourceText === null) throw new SyntaxError(403, 'Part 1は、全問に回答した後の本文から解説できます。', 'PASSAGE_NOT_COMPLETED')
+  const sourceText = isClozePart(passage.part) ? await getCompletedClozeText(passage, prisma) : passage.text
+  if (sourceText === null) throw new SyntaxError(403, '全問に回答した後の本文から解説できます。', 'PASSAGE_NOT_COMPLETED')
   const contextText = sourceText.split(/\n\s*\n/)[input.paragraphIndex]
   if (input.paragraphIndex < 0 || !contextText || contextText.length > 6000 || input.startOffset < 0 || input.endOffset <= input.startOffset
     || input.endOffset > contextText.length || contextText.slice(input.startOffset, input.endOffset) !== input.sentence) {

@@ -26,6 +26,66 @@ async function waitForHydration(page: Page) {
   })
 }
 
+test('register Part 2 with alternatives and accept an alternate answer in practice', async ({ page, request }) => {
+  const title = 'A custom Part 2 exercise'
+  const text = Array.from({ length: 8 }, (_, index) => `It was not [[${index + 1}]] then that we understood.`).join(' ')
+  const questions = Array.from({ length: 8 }, () => ({
+    acceptedWords: ['until', 'till'],
+    explanation: 'It was not until ... that ... は強調構文です。',
+  }))
+  // Validate the API independently of the form.
+  for (const invalid of [['until', 'UNTIL'], ['two words'], []]) {
+    const response = await request.post('/api/passages', { data: {
+      part: 2, title, text, questions: [{ ...questions[0], acceptedWords: invalid }, ...questions.slice(1)],
+    } })
+    expect(response.status()).toBe(400)
+    expect((await response.json()).data.fieldErrors).toHaveProperty(['questions.0.acceptedWords'])
+  }
+
+  await page.goto('/questions/new')
+  const part = page.getByLabel('パート', { exact: true })
+  await part.selectOption('2')
+  const answer = page.getByLabel('正答（必須）', { exact: true })
+  await expect(answer).toHaveCount(8)
+  await expect(answer.first()).toHaveAccessibleDescription(/until, till/)
+  await page.getByLabel('タイトル（任意）', { exact: true }).fill(title)
+  await page.getByLabel('本文（必須）', { exact: true }).fill(text)
+  for (const [index, question] of questions.entries()) {
+    await answer.nth(index).fill('until, till')
+    await page.getByLabel('解説（必須）', { exact: true }).nth(index).fill(question.explanation)
+  }
+  await part.selectOption('1')
+  await expect(page.getByLabel('選択肢A（必須）', { exact: true })).toHaveCount(8)
+  await part.selectOption('2')
+  await expect(answer.last()).toHaveValue('until, till')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await answer.last().fill('until, UNTIL')
+  const submit = page.getByRole('button', { name: '教材を登録する', exact: true })
+  await submit.press('Enter')
+  await expect(page.getByRole('alert')).toBeFocused()
+  await expect(answer.last()).toHaveAccessibleDescription(/重複/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await answer.last().fill('until, till')
+  const responsePromise = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/passages')
+  await submit.press('Enter')
+  const response = await responsePromise
+  expect(response.status()).toBe(201)
+  const { id } = await response.json()
+  try {
+    const passage = await (await request.get(`/api/passages/${id}`)).json()
+    expect(passage).toMatchObject({ part: 2, title, text })
+    expect(JSON.stringify(passage.questions)).not.toMatch(/acceptedWords|explanation|until|till/)
+    await page.getByRole('link', { name: '登録した教材を解く →' }).click()
+    const inputs = page.getByRole('textbox', { name: /空欄\dの回答/ })
+    await expect(inputs).toHaveCount(8)
+    for (let index = 0; index < 8; index++) await inputs.nth(index).fill(index === 7 ? 'TILL' : 'until')
+    await page.getByRole('button', { name: '8問まとめて回答する' }).click()
+    await expect(page.getByRole('heading', { name: '採点結果：8問中8問正解' })).toBeVisible()
+    await expect(page.locator('article')).toContainText('It was not until then that we understood.')
+    await expect(page.getByText('until / till', { exact: true })).toHaveCount(8)
+  } finally { await request.delete(`/api/passages/${id}`) }
+})
+
 test('register a Part 1 passage, preserve drafts when switching parts, and solve it', async ({ page, request }) => {
   const title = 'A custom Part 1 exercise'
   const input = makePassageInput(title)

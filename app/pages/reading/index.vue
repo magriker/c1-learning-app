@@ -2,7 +2,11 @@
 useHead({ title: '文章を選ぶ | C1 English Learning App' })
 const { data: passages, status, error, refresh } = await useFetch('/api/passages')
 const route = useRoute()
-const part = computed(() => route.query.part === '1' ? 1 : 5)
+const part = computed(() => {
+  if (route.query.part === '1') return 1
+  if (route.query.part === '2') return 2
+  return 5
+})
 const visiblePassages = computed(() => passages.value?.filter(passage => passage.part === part.value))
 </script>
 
@@ -13,6 +17,7 @@ const visiblePassages = computed(() => passages.value?.filter(passage => passage
     <h1>文章を選ぶ</h1>
     <nav class="page-links practice-part-links" aria-label="練習するパート">
       <NuxtLink to="/reading?part=1" :aria-current-value="part === 1 ? 'page' : 'false'">Part 1 · 4択穴埋め</NuxtLink>
+      <NuxtLink to="/reading?part=2" :aria-current-value="part === 2 ? 'page' : 'false'">Part 2 · 1語穴埋め</NuxtLink>
       <NuxtLink to="/reading" :aria-current-value="part === 5 ? 'page' : 'false'">Part 5 · 長文読解</NuxtLink>
     </nav>
     <p v-if="status === 'pending'" role="status">教材を読み込んでいます…</p>

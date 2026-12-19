@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient } from '../generated/prisma/client'
 import { getPrisma } from '../utils/prisma'
 
 const historySelect = {
-  id: true, answeredAt: true, selectedOptionLabel: true, isCorrect: true, categorySnapshot: true,
+  id: true, answeredAt: true, selectedOptionLabel: true, enteredWord: true, isCorrect: true, categorySnapshot: true,
   question: {
     select: {
       id: true, order: true, prompt: true, isArchived: true,
@@ -21,6 +21,7 @@ function historyEntry(attempt: StoredHistoryEntry): HistoryEntry {
     id: attempt.id,
     answeredAt: attempt.answeredAt.toISOString(),
     selectedOptionLabel: attempt.selectedOptionLabel,
+    ...(attempt.enteredWord !== null ? { enteredWord: attempt.enteredWord } : {}),
     isCorrect: attempt.isCorrect,
     categorySnapshot: attempt.categorySnapshot,
     questionId: attempt.question.id,

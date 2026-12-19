@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isClozePart } from '#shared/utils/passage-input'
 import type { SyntaxPreview } from '#shared/types/syntax'
 defineProps<{ preview: SyntaxPreview }>()
 </script>
@@ -34,6 +35,6 @@ defineProps<{ preview: SyntaxPreview }>()
     </template>
     <p v-else>構文解説はまだありません。</p>
     <p v-if="preview.isArchived" class="muted">出典の教材はアーカイブ済みです。</p>
-    <NuxtLink v-else :to="`/reading/${preview.input.passageId}${preview.passagePart === 1 ? '?review=1' : ''}#paragraph-${preview.input.paragraphIndex}`">元の教材・段落を見る →</NuxtLink>
+    <NuxtLink v-else :to="`/reading/${preview.input.passageId}${isClozePart(preview.passagePart) ? '?review=1' : ''}#paragraph-${preview.input.paragraphIndex}`">元の教材・段落を見る →</NuxtLink>
   </div>
 </template>
