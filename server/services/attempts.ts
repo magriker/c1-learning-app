@@ -1,5 +1,5 @@
 import type { AnswerResult, SubmissionResult } from '../../shared/types/attempts'
-import { normalizeOpenClozeWord } from '../../shared/utils/open-cloze'
+import { isWrittenPart, normalizeOpenClozeWord } from '../../shared/utils/open-cloze'
 import type { PrismaClient } from '../generated/prisma/client'
 import { getPrisma } from '../utils/prisma'
 import { isClozePart } from '../../shared/utils/passage-input'
@@ -71,8 +71,8 @@ export async function submitPassageAnswers(body: unknown, prisma: PrismaClient =
     const results = passage.questions.map((question): AnswerResult => {
       const answer = selected.get(question.id)!
       const details = { questionId: question.id, explanation: question.explanation, evidence: question.evidence }
-      if (passage.part === 2) {
-        if (answer.enteredWord === undefined) throw new SubmissionError(400, 'Part 2では空欄に英単語を入力してください。')
+      if (isWrittenPart(passage.part)) {
+        if (answer.enteredWord === undefined) throw new SubmissionError(400, '空欄に英単語を1語ずつ入力してください。')
         const acceptedWords = readAcceptedWords(question.acceptedWordsJson)
         if (!acceptedWords) throw new SubmissionError(409, '教材の正答設定を確認する必要があります。')
         const normalized = normalizeOpenClozeWord(answer.enteredWord)

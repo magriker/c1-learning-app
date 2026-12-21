@@ -4,6 +4,7 @@ import type { PrismaClient } from '../generated/prisma/client'
 import type { PassageTranslations } from '../../shared/types/translations'
 import { getPrisma } from '../utils/prisma'
 import { passageTextHash, readPassageTranslationData } from '../utils/passage-translations'
+import { getCompletedClozeText } from './cloze-review'
 
 export class TranslationError extends Error {
   constructor(public statusCode: number, message: string, public code: string) { super(message) }
@@ -12,10 +13,19 @@ type ResponseCreator = (request: ResponseCreateParamsNonStreaming) => Promise<Pi
 type TranslationOptions = { apiKey?: string, createResponse?: ResponseCreator }
 const pendingTranslations = new Map<string, Promise<PassageTranslations>>()
 
-export async function getPassageTranslations(id: string, prisma: PrismaClient = getPrisma()): Promise<PassageTranslations> {
-  const passage = await prisma.passage.findUnique({ where: { id }, select: { text: true, translationJson: true } })
+async function getTranslationSource(id: string, prisma: PrismaClient) {
+  const passage = await prisma.passage.findUnique({
+    where: { id }, select: { id: true, part: true, text: true, translationJson: true },
+  })
   if (!passage) throw new TranslationError(404, '教材が見つかりません。', 'PASSAGE_NOT_FOUND')
-  const saved = readPassageTranslationData(passage.text, passage.translationJson)
+  const text = passage.part === 3 ? await getCompletedClozeText(passage, prisma) : passage.text
+  if (text === null) throw new TranslationError(403, '全問に回答した後の本文から日本語訳を作成できます。', 'PASSAGE_NOT_COMPLETED')
+  return { passage, text }
+}
+
+export async function getPassageTranslations(id: string, prisma: PrismaClient = getPrisma()): Promise<PassageTranslations> {
+  const { passage, text } = await getTranslationSource(id, prisma)
+  const saved = readPassageTranslationData(text, passage.translationJson)
   return { passageId: id, paragraphs: saved?.paragraphs || null, model: saved?.model || null }
 }
 
@@ -34,14 +44,13 @@ export async function generatePassageTranslations(
 async function translatePassage(
   id: string, prisma: PrismaClient, options: TranslationOptions,
 ): Promise<PassageTranslations> {
-  const passage = await prisma.passage.findUnique({ where: { id }, select: { text: true, translationJson: true } })
-  if (!passage) throw new TranslationError(404, '教材が見つかりません。', 'PASSAGE_NOT_FOUND')
-  const saved = readPassageTranslationData(passage.text, passage.translationJson)
+  const { passage, text: sourceText } = await getTranslationSource(id, prisma)
+  const saved = readPassageTranslationData(sourceText, passage.translationJson)
   if (saved) return { passageId: id, paragraphs: saved.paragraphs, model: saved.model }
-  const sourceText = passage.text, previousJson = passage.translationJson
+  const previousJson = passage.translationJson
   const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY
   if (!apiKey?.trim()) throw new TranslationError(503, '.envのOPENAI_API_KEYを設定し、サーバーを再起動してください。教材はそのまま利用できます。', 'MISSING_API_KEY')
-  const paragraphs = passage.text.split(/\n\s*\n/)
+  const paragraphs = sourceText.split(/\n\s*\n/)
   if (paragraphs.length > 100) throw new TranslationError(400, '段落訳の作成は100段落以内の教材に対応しています。', 'TOO_MANY_PARAGRAPHS')
 
   async function generate(): Promise<PassageTranslations> {
@@ -78,11 +87,15 @@ paragraph with its original zero-based index. Return only the requested JSON.`,
       }
       const translated: string[] = Array.from({ length: paragraphs.length })
       for (const item of translations) translated[item.paragraphIndex] = item.japanese.trim()
-      const updated = await prisma.passage.updateMany({
-        where: { id, text: sourceText, translationJson: previousJson },
-        data: { translationJson: JSON.stringify({ model: 'gpt-6-luna', sourceHash: passageTextHash(sourceText), paragraphs: translated }) },
+      const updated = await prisma.$transaction(async tx => {
+        if (passage.part === 3 && await getCompletedClozeText(passage, tx) !== sourceText) return 0
+        const result = await tx.passage.updateMany({
+          where: { id, part: passage.part, text: passage.text, translationJson: previousJson },
+          data: { translationJson: JSON.stringify({ model: 'gpt-6-luna', sourceHash: passageTextHash(sourceText), paragraphs: translated }) },
+        })
+        return result.count
       })
-      if (updated.count !== 1) throw new TranslationError(409, '生成中に教材が更新されました。ページを再読み込みして確認してください。', 'SOURCE_CHANGED')
+      if (updated !== 1) throw new TranslationError(409, '生成中に教材が更新されました。ページを再読み込みして確認してください。', 'SOURCE_CHANGED')
       return { passageId: id, paragraphs: translated, model: 'gpt-6-luna' }
     } catch (error) {
       if (error instanceof TranslationError) throw error

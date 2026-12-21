@@ -1,5 +1,5 @@
 import { clozeMarker, isClozePart } from '../../shared/utils/passage-input'
-import { normalizeOpenClozeWord } from '../../shared/utils/open-cloze'
+import { isWrittenPart, normalizeOpenClozeWord } from '../../shared/utils/open-cloze'
 import type { PrismaClient } from '../generated/prisma/client'
 import { getPrisma } from '../utils/prisma'
 
@@ -24,7 +24,7 @@ export function readAcceptedWords(json: string | null): string[] | null {
   return null
 }
 
-export async function getCompletedClozeText(passage: { id: string, part: number, text: string }, prisma: PrismaClient = getPrisma()) {
+export async function getCompletedClozeText(passage: { id: string, part: number, text: string }, prisma: Pick<PrismaClient, 'question'> = getPrisma()) {
   if (!isClozePart(passage.part)) return null
   const questions = await prisma.question.findMany({
     where: { passageId: passage.id, isArchived: false },
@@ -40,7 +40,7 @@ export async function getCompletedClozeText(passage: { id: string, part: number,
   const answers = new Map<number, string>()
   for (const q of questions) {
     if (!q.attempts.length) return null
-    const answer = passage.part === 2
+    const answer = isWrittenPart(passage.part)
       ? readAcceptedWords(q.acceptedWordsJson)?.[0]
       : q.options.length === 1 ? q.options[0]?.text : undefined
     if (!answer) return null

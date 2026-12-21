@@ -1,4 +1,5 @@
 import { validatePassageInput } from '../../shared/utils/passage-input'
+import { isWrittenPart } from '../../shared/utils/open-cloze'
 import type { CreatedPassage } from '../../shared/types/materials'
 import type { PrismaClient } from '../generated/prisma/client'
 import { getPrisma } from '../utils/prisma'
@@ -11,6 +12,7 @@ export async function createPassage(body: unknown, prisma: PrismaClient = getPri
   const validation = validatePassageInput(body)
   if (!validation.valid) throw new MaterialValidationError(validation.errors)
   const input = validation.data
+  const isWritten = isWrittenPart(input.part)
   // A nested write is atomic: a failed child insert rolls back the entire passage.
   return prisma.passage.create({
     data: {
@@ -20,8 +22,9 @@ export async function createPassage(body: unknown, prisma: PrismaClient = getPri
         create: input.questions.map((question, index) => ({
           order: index + 1, prompt: question.prompt, category: question.category,
           difficulty: question.difficulty, explanation: question.explanation, evidence: question.evidence || null,
-          acceptedWordsJson: input.part === 2 ? JSON.stringify(question.acceptedWords) : null,
-          options: input.part === 2 ? undefined : {
+          acceptedWordsJson: isWritten ? JSON.stringify(question.acceptedWords) : null,
+          wordStem: input.part === 3 ? question.wordStem : null,
+          options: isWritten ? undefined : {
             create: question.options.map((option, optionIndex) => ({
               label: option.label, text: option.text, order: optionIndex + 1,
               isCorrect: option.label === question.correctOptionLabel,

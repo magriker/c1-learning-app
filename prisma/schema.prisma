@@ -30,6 +30,7 @@ model Question {
   order       Int
   prompt      String
   acceptedWordsJson String?
+  wordStem    String?
   explanation String
   evidence    String?
   difficulty  String           @default("medium")

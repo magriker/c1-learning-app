@@ -3,7 +3,7 @@ import type { SubmissionResult } from '#shared/types/attempts'
 import type { VocabularyInput } from '#shared/types/vocabulary'
 import { vocabularyLimits } from '#shared/types/vocabulary'
 import { syntaxMaxLength, type SyntaxInput } from '#shared/types/syntax'
-import { normalizeOpenClozeWord } from '#shared/utils/open-cloze'
+import { isWrittenPart, normalizeOpenClozeWord } from '#shared/utils/open-cloze'
 import { isClozePart } from '#shared/utils/passage-input'
 
 definePageMeta({ key: route => route.query.review === '1' ? `${route.path}?review=1` : route.path })
@@ -12,9 +12,11 @@ const { data: passage, status, error, refresh } = await useFetch(
   () => `/api/passages/${encodeURIComponent(String(route.params.passageId))}`,
 )
 const isPartOne = computed(() => passage.value?.part === 1)
-const isPartTwo = computed(() => passage.value?.part === 2)
+const isPartThree = computed(() => passage.value?.part === 3)
+const isWritten = computed(() => isWrittenPart(passage.value?.part))
 const isCloze = computed(() => isClozePart(passage.value?.part))
 const isReview = computed(() => isCloze.value && route.query.review === '1')
+const wordStems = computed(() => Object.fromEntries(passage.value?.questions.map(question => [question.order, question.wordStem ?? null]) ?? []))
 const practicePath = computed(() => `/reading/${encodeURIComponent(String(route.params.passageId))}`)
 const completedReview = isReview.value
   ? await useFetch(() => `/api/passages/${encodeURIComponent(String(route.params.passageId))}/completed`, {
@@ -34,7 +36,7 @@ const isReady = ref(false)
 onMounted(() => { isReady.value = true })
 const submissionError = ref('')
 const summary = ref<HTMLElement | null>(null)
-const answeredCount = computed(() => passage.value?.questions.filter(question => isPartTwo.value
+const answeredCount = computed(() => passage.value?.questions.filter(question => isWritten.value
   ? normalizeOpenClozeWord(enteredWords.value[question.order]) !== null
   : !!answers.value[question.id]).length || 0)
 const hasInvalidWord = computed(() => Object.values(enteredWords.value)
@@ -193,7 +195,7 @@ async function submitAnswers() {
       retry: 0,
       body: {
         passageId: passage.value.id,
-        answers: passage.value.questions.map(question => isPartTwo.value
+        answers: passage.value.questions.map(question => isWritten.value
           ? { questionId: question.id, enteredWord: enteredWords.value[question.order] }
           : { questionId: question.id, selectedOptionId: answers.value[question.id] }),
       },
@@ -216,6 +218,8 @@ async function restartPractice() {
     lookupInput.value = null
     syntaxInput.value = null
     lookupBusy.value = false
+    paragraphTranslations.value = null
+    showParagraphTranslations.value = false
   }
   result.value = null
   answers.value = {}
@@ -264,16 +268,19 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
       <div v-else-if="isReview" class="page-links">
         <NuxtLink :to="practicePath">この教材を解く →</NuxtLink>
       </div>
-      <p v-else-if="isPartTwo">本文中の各空欄に英単語を1語ずつ入力し、最後に8問まとめて回答してください。</p>
+      <p v-else-if="isPartThree">元の単語を文脈に合う形に変え、各空欄に1語ずつ入力してください。</p>
+      <p v-else-if="isWritten">本文中の各空欄に英単語を1語ずつ入力し、最後に8問まとめて回答してください。</p>
       <p v-else-if="isPartOne">各空欄に最も合う語句を選び、最後に8問まとめて回答してください。</p>
       <p v-else>すべての問題を選択してから、最後にまとめて回答してください。</p>
       <div v-if="!reviewError" class="reading-layout">
         <section class="passage-pane" aria-labelledby="passage-heading">
           <h2 id="passage-heading">{{ completedText ? '正答を入れた本文' : '本文' }}</h2>
-          <ClozePassage v-if="isCloze && !completedText" :paragraphs="paragraphs" :words="isPartTwo ? enteredWords : undefined"
+          <ClozePassage v-if="isCloze && !completedText" :paragraphs="paragraphs" :words="isWritten ? enteredWords : undefined"
+            :stems="isPartThree ? wordStems : undefined"
             :disabled="!isReady || isSubmitting" @navigate="focusGapQuestion" @input="(order, word) => enteredWords[order] = word" />
           <template v-else>
-            <PassageTranslationControl v-if="!isCloze" :passage-id="passage.id" @change="paragraphTranslations = $event.paragraphs; showParagraphTranslations = $event.visible" />
+            <PassageTranslationControl v-if="!isCloze || (isPartThree && completedText)" :passage-id="passage.id"
+              @change="paragraphTranslations = $event.paragraphs; showParagraphTranslations = $event.visible" />
             <p class="muted">調べたい単語・表現や1文を選択してください。解説を作成する際は、選択箇所と前後の段落をOpenAIに送ります。</p>
             <article ref="article" lang="en" class="reading-text" tabindex="0" @keyup="captureSelection">
               <template v-for="(paragraph, index) in paragraphs" :key="index">
@@ -293,12 +300,12 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
         <div class="reading-sidebar">
         <section v-if="!isReview" v-show="!showVocabulary" ref="questionPane" class="questions-pane" aria-labelledby="questions-heading" tabindex="-1">
           <h2 id="questions-heading">設問（{{ passage.questions.length }}問）</h2>
-          <form id="practice-answers" :novalidate="isPartTwo" :aria-busy="isSubmitting" @submit.prevent="submitAnswers">
-          <ol v-if="!isPartTwo || result" class="questions" lang="en">
+          <form id="practice-answers" :novalidate="isWritten" :aria-busy="isSubmitting" @submit.prevent="submitAnswers">
+          <ol v-if="!isWritten || result" class="questions" lang="en">
             <li v-for="(question, index) in questionsWithResults" :key="question.id" class="card">
               <p v-if="!isCloze" class="question-number">Question {{ index + 1 }}</p>
               <h3 :id="`question-${question.id}`" :tabindex="isPartOne ? -1 : undefined">{{ question.prompt }}</h3>
-              <fieldset v-if="!isPartTwo" :aria-labelledby="`question-${question.id}`" :disabled="!isReady || isSubmitting || !!result">
+              <fieldset v-if="!isWritten" :aria-labelledby="`question-${question.id}`" :disabled="!isReady || isSubmitting || !!result">
               <ol class="options" aria-label="Answer options">
                 <li v-for="option in question.options" :key="option.id">
                   <label class="option-choice">
@@ -314,6 +321,7 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
                   <strong>{{ question.result.isCorrect ? '正解' : '不正解' }}</strong>
                 </p>
                 <template v-if="'enteredWord' in question.result">
+                  <p v-if="isPartThree">元の単語：<span lang="en">{{ question.wordStem }}</span></p>
                   <p>あなたの回答：<span lang="en">{{ question.result.enteredWord }}</span></p>
                   <p>正答：<span lang="en">{{ question.result.acceptedWords.join(' / ') }}</span></p>
                 </template>
@@ -331,7 +339,7 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
             </li>
           </ol>
           <div v-if="!result" class="submission-panel">
-            <p role="status">{{ passage.questions.length }}問中{{ answeredCount }}問{{ isPartTwo ? '入力済み' : '選択済み' }}</p>
+            <p role="status">{{ passage.questions.length }}問中{{ answeredCount }}問{{ isWritten ? '入力済み' : '選択済み' }}</p>
             <p v-if="hasInvalidWord" id="open-cloze-hint" class="error" role="alert">空欄には英単語を1語ずつ入力してください。</p>
             <p v-if="submissionError" role="alert" class="error">{{ submissionError }}</p>
             <button type="submit" :disabled="!canSubmit">

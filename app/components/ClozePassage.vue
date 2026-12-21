@@ -2,7 +2,7 @@
 import { clozeMarker } from '#shared/utils/passage-input'
 import { normalizeOpenClozeWord, openClozeWordMaxLength } from '#shared/utils/open-cloze'
 
-const props = defineProps<{ paragraphs: string[]; words?: Record<number, string>; disabled?: boolean }>()
+const props = defineProps<{ paragraphs: string[]; words?: Record<number, string>; stems?: Record<number, string | null>; disabled?: boolean }>()
 const emit = defineEmits<{ navigate: [number]; input: [number, string] }>()
 const segments = computed(() => props.paragraphs.map(paragraph => paragraph.split(clozeMarker)))
 
@@ -17,7 +17,9 @@ function invalidWord(word?: string) {
       <template v-for="(segment, position) in paragraph" :key="position">
         <span v-if="position % 2 && words" class="cloze-input">
           <span aria-hidden="true">{{ segment }}</span>
-          <input type="text" form="practice-answers" :aria-label="`空欄${segment}の回答`"
+          <span v-if="stems?.[Number(segment)]" class="cloze-stem" aria-hidden="true">{{ stems[Number(segment)] }}</span>
+          <input type="text" form="practice-answers" lang="ja"
+            :aria-label="stems?.[Number(segment)] ? `空欄${segment}の回答（元の単語：${stems[Number(segment)]}）` : `空欄${segment}の回答`"
             :aria-invalid="invalidWord(words[Number(segment)])" :aria-describedby="invalidWord(words[Number(segment)]) ? 'open-cloze-hint' : undefined"
             :value="words[Number(segment)] ?? ''" :disabled="disabled" :maxlength="openClozeWordMaxLength"
             autocomplete="off" autocapitalize="off" :spellcheck="false" required

@@ -159,6 +159,33 @@ describe('GPT-6 Luna passage generation', () => {
     expect(createResponse).not.toHaveBeenCalled()
   })
 
+  it('requests C1 Word Formation and validates the stem and accepted forms', async () => {
+    const raw = validPartTwoOutput()
+    const output = {
+      ...raw,
+      questions: raw.questions.map(() => ({ wordStem: 'authorise', acceptedWords: ['authorisation', 'authorization'], explanation: '名詞形が必要です。' })),
+    }
+    const createResponse = vi.fn(async () => responseFor(output))
+    const { draft } = await generatePassageDraft({ topic: 'Archives', part: 3 }, { apiKey: 'test-key', createResponse })
+    expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: expect.stringMatching(/Part 3 \(Word Formation\)[\s\S]*CEFR C1-level passage[\s\S]*negative prefixes/),
+      text: { format: expect.objectContaining({ schema: expect.objectContaining({
+        properties: expect.objectContaining({ questions: expect.objectContaining({
+          minItems: 8, maxItems: 8, items: expect.objectContaining({ required: ['wordStem', 'acceptedWords', 'explanation'] }),
+        }) }),
+      }) }) },
+    }))
+    expect(draft).toMatchObject({ part: 3, text: raw.paragraphs.join('\n\n') })
+    expect(draft.questions).toHaveLength(8)
+    expect(draft.questions[0]).toMatchObject({ wordStem: 'AUTHORISE', acceptedWords: ['authorisation', 'authorization'], options: [] })
+    for (const invalid of [{ wordStem: '' }, { wordStem: 'two words' }, { acceptedWords: ['AUTHORISE'] }, { acceptedWords: ['two words'] }]) {
+      await expect(generatePassageDraft({ topic: 'Archives', part: 3 }, {
+        apiKey: 'test-key',
+        createResponse: async () => responseFor({ ...output, questions: [{ ...output.questions[0], ...invalid }, ...output.questions.slice(1)] }),
+      })).rejects.toMatchObject({ code: 'INVALID_DRAFT' })
+    }
+  })
+
   it('rejects incomplete responses, refusal/empty text, and invalid JSON', async () => {
     await expect(generatePassageDraft({ topic: 'Environment' }, {
       apiKey: 'test-key', createResponse: async () => ({ status: 'incomplete', output_text: '{', incomplete_details: { reason: 'max_output_tokens' } }),

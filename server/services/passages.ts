@@ -26,7 +26,7 @@ export async function listPracticePassages(prisma: PrismaClient = getPrisma()) {
 
 export async function getPracticePassage(id: string, prisma: PrismaClient = getPrisma()) {
   // Select display fields explicitly so answers never enter the API/SSR payload.
-  return prisma.passage.findFirst({
+  const passage = await prisma.passage.findFirst({
     where: { ...availablePassage, id },
     select: {
       id: true,
@@ -41,6 +41,7 @@ export async function getPracticePassage(id: string, prisma: PrismaClient = getP
           id: true,
           order: true,
           prompt: true,
+          wordStem: true,
           category: true,
           difficulty: true,
           options: {
@@ -51,4 +52,12 @@ export async function getPracticePassage(id: string, prisma: PrismaClient = getP
       },
     },
   })
+  if (!passage) return null
+  return {
+    ...passage,
+    questions: passage.questions.map(({ wordStem, ...question }) => ({
+      ...question,
+      ...(passage.part === 3 ? { wordStem } : {}),
+    })),
+  }
 }

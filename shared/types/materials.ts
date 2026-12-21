@@ -3,7 +3,7 @@ export interface CreatedPassage {
   title: string | null
 }
 
-export type PassagePart = 1 | 2 | 5
+export type PassagePart = 1 | 2 | 3 | 5
 
 export interface PassageInput {
   part?: PassagePart
@@ -20,6 +20,7 @@ export interface PassageInput {
     evidence: string
     correctOptionLabel: string
     acceptedWords?: string[]
+    wordStem?: string
     options: { label: string, text: string }[]
   }[]
 }

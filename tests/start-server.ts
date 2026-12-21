@@ -3,12 +3,14 @@ import { resolve } from 'node:path'
 import { seedSample } from '../prisma/seed-data'
 import { seedPartOneSample } from '../prisma/seed-part-one'
 import { seedPartTwoSample } from '../prisma/seed-part-two'
+import { seedPartThreeSample } from '../prisma/seed-part-three'
 import { createTestDatabase } from './helpers/database'
 
 const database = await createTestDatabase()
 await seedSample(database.prisma)
 await seedPartOneSample(database.prisma)
 await seedPartTwoSample(database.prisma)
+await seedPartThreeSample(database.prisma)
 await database.prisma.$disconnect()
 
 const server = spawn(process.execPath, [

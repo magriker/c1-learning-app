@@ -86,6 +86,39 @@ test('register Part 2 with alternatives and accept an alternate answer in practi
   } finally { await request.delete(`/api/passages/${id}`) }
 })
 
+test('manually register a Part 3 exercise with a valid base word in each gap', async ({ page, request }) => {
+  await page.goto('/questions/new')
+  await page.getByLabel('パート', { exact: true }).selectOption('3')
+  await page.getByLabel('本文（必須）', { exact: true }).fill(
+    Array.from({ length: 8 }, (_, index) => `The outcome was [[${index + 1}]].`).join(' '),
+  )
+  const stems = page.getByLabel('元の単語（必須）', { exact: true })
+  const answers = page.getByLabel('正答（必須）', { exact: true })
+  await expect(stems).toHaveCount(8)
+  for (let index = 0; index < 8; index++) {
+    await stems.nth(index).fill('predict')
+    await answers.nth(index).fill('unpredictable')
+    await page.getByLabel('解説（必須）', { exact: true }).nth(index).fill('補語には形容詞が入ります。')
+  }
+  await stems.last().fill('two words')
+  const submit = page.getByRole('button', { name: '教材を登録する', exact: true })
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText('空欄8の元の単語を英単語1語で入力してください。')
+  await stems.last().fill('predict')
+  const responsePromise = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/passages')
+  await submit.click()
+  const response = await responsePromise
+  expect(response.status()).toBe(201)
+  const { id } = await response.json()
+  try {
+    const passage = await (await request.get(`/api/passages/${id}`)).json()
+    expect(passage.part).toBe(3)
+    expect(passage.questions).toHaveLength(8)
+    expect(passage.questions[7]).toMatchObject({ wordStem: 'PREDICT', options: [] })
+    expect(JSON.stringify(passage.questions)).not.toMatch(/acceptedWords|unpredictable/)
+  } finally { await request.delete(`/api/passages/${id}`) }
+})
+
 test('register a Part 1 passage, preserve drafts when switching parts, and solve it', async ({ page, request }) => {
   const title = 'A custom Part 1 exercise'
   const input = makePassageInput(title)

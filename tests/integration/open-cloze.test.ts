@@ -27,6 +27,19 @@ it('preserves existing parts, their questions and option-answer history during m
     expect(db.prepare('SELECT selectedOptionLabel, enteredWord, answeredAt FROM Attempt').all()).toEqual([
       { selectedOptionLabel: 'A', enteredWord: null, answeredAt: 10 },
     ])
+    db.exec(`INSERT INTO "Passage" ("id", "part", "text", "updatedAt") VALUES ('open', 2, 'Saved open cloze', 1);
+      INSERT INTO "Question" ("id", "passageId", "order", "prompt", "explanation", "category", "updatedAt", "acceptedWordsJson")
+        VALUES ('q2', 'open', 1, 'Gap 1', 'Existing explanation', 'grammar', 1, '["until","till"]');
+      INSERT INTO "Attempt" ("id", "questionId", "enteredWord", "isCorrect", "categorySnapshot", "answeredAt")
+        VALUES ('a2', 'q2', 'TILL', 1, 'grammar', 20);`)
+    await apply('20261217030000_word_formation')
+    expect(db.prepare('SELECT part FROM Passage ORDER BY part').all()).toEqual([{ part: 1 }, { part: 2 }, { part: 5 }])
+    expect(db.prepare('SELECT acceptedWordsJson, wordStem FROM Question WHERE id = ?').get('q2'))
+      .toEqual({ acceptedWordsJson: '["until","till"]', wordStem: null })
+    expect(db.prepare('SELECT selectedOptionLabel, enteredWord, answeredAt FROM Attempt ORDER BY id').all()).toEqual([
+      { selectedOptionLabel: 'A', enteredWord: null, answeredAt: 10 },
+      { selectedOptionLabel: null, enteredWord: 'TILL', answeredAt: 20 },
+    ])
     expect(db.pragma('foreign_key_check')).toEqual([])
   } finally { db.close() }
 })

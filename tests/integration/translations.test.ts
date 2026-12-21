@@ -10,6 +10,8 @@ import { passageTextHash, readPassageTranslations } from '../../server/utils/pas
 import { getVocabularyDetail, saveVocabulary } from '../../server/services/vocabulary'
 import { explainVocabulary } from '../../server/services/vocabulary-generation'
 import { vocabularyGeneral, vocabularyExplanation } from '../helpers/vocabulary'
+import { PART_THREE_SAMPLE_ID, seedPartThreeSample } from '../../prisma/seed-part-three'
+import { submitPassageAnswers } from '../../server/services/attempts'
 
 describe('saved paragraph translations independent of vocabulary generation', () => {
   let database: Awaited<ReturnType<typeof createTestDatabase>>
@@ -87,6 +89,43 @@ describe('saved paragraph translations independent of vocabulary generation', ()
       return response()
     } })).rejects.toMatchObject({ statusCode: 409 })
     expect((await getPassageTranslations(passage.id, database.prisma)).paragraphs).toBeNull()
+  })
+
+  it('translates the completed Part 3 passage after submission and reuses it only for the same answer key', async () => {
+    await seedPartThreeSample(database.prisma)
+    const id = PART_THREE_SAMPLE_ID
+    const passage = await getPracticePassage(id, database.prisma)
+    const createResponse = vi.fn(async (request: { input?: unknown }) => {
+      const { paragraphs } = JSON.parse(String(request.input))
+      return response({
+        translations: paragraphs.map(({ paragraphIndex }: { paragraphIndex: number }) => ({
+          paragraphIndex, japanese: `第${paragraphIndex + 1}段落の訳`,
+        })),
+      })
+    })
+    await expect(getPassageTranslations(id, database.prisma)).rejects.toMatchObject({ statusCode: 403 })
+    await expect(generatePassageTranslations(id, database.prisma, { apiKey: 'test', createResponse })).rejects.toMatchObject({ statusCode: 403 })
+    expect(createResponse).not.toHaveBeenCalled()
+    const result = await submitPassageAnswers({
+      passageId: id, answers: passage!.questions.map(question => ({ questionId: question.id, enteredWord: 'wrong' })),
+    }, database.prisma)
+    const saved = await generatePassageTranslations(id, database.prisma, { apiKey: 'test', createResponse })
+    expect(JSON.parse(String(createResponse.mock.calls[0]![0].input))).toEqual({
+      paragraphs: result.completedText!.split('\n\n').map((text, paragraphIndex) => ({ text, paragraphIndex })),
+    })
+    expect(saved.paragraphs).toHaveLength(3)
+    await expect(generatePassageTranslations(id, database.prisma, { apiKey: '', createResponse })).resolves.toEqual(saved)
+    expect(createResponse).toHaveBeenCalledTimes(1)
+    expect((await getPracticePassage(id, database.prisma))?.text).toContain('[[1]]')
+
+    await database.prisma.question.update({ where: { id: passage!.questions[0]!.id }, data: { acceptedWordsJson: '["available"]' } })
+    expect((await getPassageTranslations(id, database.prisma)).paragraphs).toBeNull()
+    const changingSource = async (request: { input?: unknown }) => {
+      await database.prisma.question.update({ where: { id: passage!.questions[0]!.id }, data: { acceptedWordsJson: '["accessible"]' } })
+      return createResponse(request)
+    }
+    await expect(generatePassageTranslations(id, database.prisma, { apiKey: 'test', createResponse: changingSource }))
+      .rejects.toMatchObject({ statusCode: 409, code: 'SOURCE_CHANGED' })
   })
 
   it('sanitizes provider errors, handles incomplete/invalid JSON and does not remove the passage', async () => {

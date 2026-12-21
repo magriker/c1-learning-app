@@ -1,11 +1,11 @@
 import type { PassageInput, PassagePart } from '../types/materials'
 import { categoryLabels } from './learning'
-import { normalizeOpenClozeWord, openClozeAcceptedWordLimit } from './open-cloze'
+import { isWrittenPart, normalizeOpenClozeWord, openClozeAcceptedWordLimit } from './open-cloze'
 
 export const optionLabels = ['A', 'B', 'C', 'D'] as const
 export const clozeMarker = /\[\[(\d+)\]\]/g
 export function isClozePart(part: number | undefined) {
-  return part === 1 || part === 2
+  return part === 1 || part === 2 || part === 3
 }
 export const difficultyLabels: Record<string, string> = { easy: '易しい', medium: '標準', hard: '難しい' }
 export const sourceLabels: Record<string, string> = { custom: '自作', official: '公式教材', other: 'その他' }
@@ -16,15 +16,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function passageQuestionCount(part: PassagePart) {
-  return isClozePart(part) ? 8 : 6
+  return part === 5 ? 6 : 8
 }
 
 export function emptyPassageInput(part: PassagePart = 5): PassageInput {
   return {
     part, title: '', text: '', sourceType: 'custom', sourceTitle: '', sourceReference: '',
     questions: Array.from({ length: passageQuestionCount(part) }, () => ({
-      prompt: '', category: part === 2 ? 'grammar' : part === 1 ? 'vocabulary' : '', difficulty: 'medium', explanation: '', evidence: '', correctOptionLabel: '',
-      options: part === 2 ? [] : optionLabels.map(label => ({ label, text: '' })),
+      prompt: '', category: part === 2 ? 'grammar' : part === 5 ? '' : 'vocabulary', difficulty: 'medium', explanation: '', evidence: '', correctOptionLabel: '',
+      options: isWrittenPart(part) ? [] : optionLabels.map(label => ({ label, text: '' })),
     })),
   }
 }
@@ -61,12 +61,12 @@ export function validatePassageInput(body: unknown):
   const sourceType = choice(body.sourceType ?? 'custom', 'sourceType', '出典種別', sourceLabels)
   const sourceTitle = text(body.sourceTitle, 'sourceTitle', '出典名', fieldLimits.sourceTitle, false)
   const sourceReference = text(body.sourceReference, 'sourceReference', '出典の場所', fieldLimits.sourceReference, false)
-  const part = body.part === 1 || body.part === 2 ? body.part : 5
-  if (body.part !== undefined && body.part !== 1 && body.part !== 2 && body.part !== 5) {
-    errors.part = 'Part 1、Part 2、Part 5のいずれかを指定してください。'
+  const part = body.part === 1 || body.part === 2 || body.part === 3 ? body.part : 5
+  if (body.part !== undefined && body.part !== 1 && body.part !== 2 && body.part !== 3 && body.part !== 5) {
+    errors.part = 'Part 1、Part 2、Part 3、Part 5のいずれかを指定してください。'
   }
   const questionCount = passageQuestionCount(part)
-  if (isClozePart(part) && passageText && !errors.text) {
+  if (part !== 5 && passageText && !errors.text) {
     const gaps = Array.from(passageText.matchAll(clozeMarker), match => match[1])
     if (gaps.length !== questionCount || gaps.some((gap, index) => gap !== String(index + 1))) {
       errors.text = '本文に空欄 [[1]] から [[8]] を順番に1回ずつ入れてください。'
@@ -77,12 +77,14 @@ export function validatePassageInput(body: unknown):
   }
   const questions = (Array.isArray(body.questions) ? body.questions.slice(0, questionCount) : []).map((raw: unknown, index: number) => {
     const path = `questions.${index}`
-    const label = `${part === 2 ? '空欄' : '設問'}${index + 1}`
+    const label = `${isWrittenPart(part) ? '空欄' : '設問'}${index + 1}`
     const question = isRecord(raw) ? raw : {}
-    const prompt = isClozePart(part) ? `Gap ${index + 1}` : text(question.prompt, `${path}.prompt`, `${label}の設問文`, fieldLimits.prompt)
+    const prompt = part !== 5 ? `Gap ${index + 1}` : text(question.prompt, `${path}.prompt`, `${label}の設問文`, fieldLimits.prompt)
     const explanation = text(question.explanation, `${path}.explanation`, `${label}の解説`, fieldLimits.explanation)
-    if (part === 2) {
+    if (isWrittenPart(part)) {
       const answerPath = `${path}.acceptedWords`
+      const wordStem = part === 3 ? normalizeOpenClozeWord(typeof question.wordStem === 'string' ? question.wordStem.trim() : '') : null
+      if (part === 3 && !wordStem) errors[`${path}.wordStem`] = `${label}の元の単語を英単語1語で入力してください。`
       const rawWords = question.acceptedWords
       const acceptedWords: string[] = []
       if (!Array.isArray(rawWords) || !rawWords.length || rawWords.length > openClozeAcceptedWordLimit) {
@@ -100,11 +102,19 @@ export function validatePassageInput(body: unknown):
             errors[answerPath] = `${label}の正答に重複があります。`
             break
           }
+          if (normalized === wordStem) {
+            errors[answerPath] = `${label}の正答は元の単語から語形を変えてください。`
+            break
+          }
           seen.add(normalized)
           acceptedWords.push(word)
         }
       }
-      return { prompt, category: 'grammar', difficulty: 'medium', explanation, evidence: '', correctOptionLabel: '', options: [], acceptedWords }
+      return {
+        prompt, category: part === 3 ? 'vocabulary' : 'grammar', difficulty: 'medium',
+        explanation, evidence: '', correctOptionLabel: '', options: [], acceptedWords,
+        ...(wordStem ? { wordStem: wordStem.toUpperCase() } : {}),
+      }
     }
     const category = choice(question.category, `${path}.category`, `${label}のカテゴリ`, categoryLabels)
     const difficulty = choice(question.difficulty, `${path}.difficulty`, `${label}の難易度`, difficultyLabels)

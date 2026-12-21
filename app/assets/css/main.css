@@ -116,6 +116,7 @@ td { white-space: nowrap; }
 .cloze-gap { min-width: 44px; padding: 0 var(--space-2); font-family: var(--font-ui); font-size: 0.875rem; }
 .cloze-input { display: inline-flex; align-items: baseline; gap: var(--space-1); max-width: 100%; padding-inline: var(--space-1); color: var(--color-primary); }
 .cloze-input > span { font-family: var(--font-ui); font-size: 0.875rem; font-weight: 600; }
+.cloze-input .cloze-stem { padding-inline: var(--space-1); border-radius: var(--radius-control); background: var(--color-selected); }
 .cloze-input input {
   width: 5rem;
   max-width: 100%;

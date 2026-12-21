@@ -155,6 +155,65 @@ test('generate Part 2, review and edit an alternative, and register only on subm
   } finally { await request.delete(`/api/passages/${id}`) }
 })
 
+test('generate and revise Part 3 stems and answers before registering the exercise', async ({ page, request }) => {
+  const draft = emptyPassageInput(3)
+  draft.title = 'Word Formation draft'
+  draft.text = Array.from({ length: 8 }, (_, index) => `They needed [[${index + 1}]] before proceeding.`).join(' ')
+  draft.questions.forEach(question => {
+    question.wordStem = 'AUTHORISE'
+    question.acceptedWords = ['authorisation']
+    question.explanation = 'needed の目的語には名詞が必要です。'
+  })
+  const before = await (await request.get('/api/management/passages')).json()
+  await page.route('**/api/generation/passages', async route => {
+    expect(route.request().postDataJSON()).toEqual({ part: 3, topic: 'Archives' })
+    await route.fulfill({ json: { draft, model: 'gpt-6-luna' } })
+  })
+  await page.goto('/questions/new')
+  const part = page.getByLabel('パート', { exact: true })
+  await part.selectOption('3')
+  const stems = page.getByLabel('元の単語（必須）', { exact: true })
+  const answers = page.getByLabel('正答（必須）', { exact: true })
+  const generate = page.getByRole('button', { name: 'テーマから教材を生成する', exact: true })
+  await stems.first().fill('permit')
+  await page.getByLabel('テーマ（必須）', { exact: true }).fill('Archives')
+  await generate.press('Enter')
+  await page.getByRole('button', { name: '今の入力を残す' }).click()
+  await expect(stems.first()).toHaveValue('permit')
+  await generate.press('Enter')
+  await page.getByRole('button', { name: '生成結果で置き換える' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '生成した下書きを読み込みました' })).toBeFocused()
+  await expect(stems).toHaveCount(8)
+  await expect(stems.first()).toHaveValue('AUTHORISE')
+  await expect(answers.first()).toHaveValue('authorisation')
+  expect((await (await request.get('/api/management/passages')).json()).length).toBe(before.length)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stems.last().fill('authorize')
+  await answers.last().fill('authorisation, authorization')
+  await page.getByLabel('解説（必須）', { exact: true }).last().fill('ここでは名詞形の authorization が入ります。')
+  await part.selectOption('2')
+  await page.getByLabel('正答（必須）', { exact: true }).last().fill('until, till')
+  await part.selectOption('3')
+  await expect(stems.last()).toHaveValue('authorize')
+  await expect(answers.last()).toHaveValue('authorisation, authorization')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const responsePromise = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/passages')
+  await page.getByRole('button', { name: '教材を登録する', exact: true }).press('Enter')
+  const response = await responsePromise
+  expect(response.status()).toBe(201)
+  const { id } = await response.json()
+  try {
+    await page.getByRole('link', { name: '登録した教材を解く →' }).click()
+    const inputs = page.getByRole('textbox', { name: /空欄\dの回答/ })
+    await expect(inputs.last()).toHaveAccessibleName(/AUTHORIZE/)
+    for (let index = 0; index < 8; index++) await inputs.nth(index).fill(index === 7 ? 'authorization' : 'authorisation')
+    await page.getByRole('button', { name: '8問まとめて回答する' }).click()
+    await expect(page.getByRole('heading', { name: '採点結果：8問中8問正解' })).toBeVisible()
+    await expect(page.getByText('ここでは名詞形の authorization が入ります。', { exact: true })).toBeVisible()
+  } finally { await request.delete(`/api/passages/${id}`) }
+})
+
 test('never overwrites existing input without confirmation', async ({ page }) => {
   await page.route('**/api/generation/passages', route => route.fulfill({ json: generatedDraft() }))
   await page.goto('/questions/new')
