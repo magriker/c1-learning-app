@@ -12,7 +12,7 @@ export async function createPassage(body: unknown, prisma: PrismaClient = getPri
   const validation = validatePassageInput(body)
   if (!validation.valid) throw new MaterialValidationError(validation.errors)
   const input = validation.data
-  const isWritten = isWrittenPart(input.part)
+  const isWritten = input.part === 4 || isWrittenPart(input.part)
   // A nested write is atomic: a failed child insert rolls back the entire passage.
   return prisma.passage.create({
     data: {
@@ -24,6 +24,8 @@ export async function createPassage(body: unknown, prisma: PrismaClient = getPri
           difficulty: question.difficulty, explanation: question.explanation, evidence: question.evidence || null,
           acceptedWordsJson: isWritten ? JSON.stringify(question.acceptedWords) : null,
           wordStem: input.part === 3 ? question.wordStem : null,
+          keyWord: input.part === 4 ? question.keyWord : null,
+          targetSentence: input.part === 4 ? question.targetSentence : null,
           options: isWritten ? undefined : {
             create: question.options.map((option, optionIndex) => ({
               label: option.label, text: option.text, order: optionIndex + 1,

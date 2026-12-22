@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   if (!id || id.length > 200) throw createError({ statusCode: 400 })
   const prisma = getPrisma()
   const passage = await prisma.passage.findFirst({
-    where: { id, part: { in: [1, 2, 3] }, isArchived: false },
+    where: { id, part: { in: [1, 2, 3, 4] }, isArchived: false },
     select: { id: true, part: true, text: true },
   })
   if (!passage) throw createError({ statusCode: 404 })

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { generatePassageDraft, generationMaxOutputTokens, generationModel } from '../../server/services/generation'
 import { categoryLabels } from '../../shared/utils/learning'
 import { makePassageInput } from '../helpers/material'
+import { makeTransformationInput } from '../helpers/transformation'
+import { makeCrossTextInput } from '../helpers/cross-text'
 
 function validOutput() {
   const draft = makePassageInput('An original generated title')
@@ -17,6 +19,11 @@ function validOutput() {
 }
 
 const responseFor = (body: unknown) => ({ status: 'completed' as const, output_text: JSON.stringify(body) })
+
+function validPartSixOutput() {
+  const input = makeCrossTextInput()
+  return { title: input.title, texts: input.texts!, questions: input.questions.map(({ prompt, correctOptionLabel, explanation }, index) => ({ prompt, correctOptionLabel, explanation, evidenceTexts: [['A', 'C'], ['B', 'D'], ['A', 'B', 'C', 'D'], ['A', 'D']][index]! })) }
+}
 
 function validPartOneOutput() {
   const { title, questions } = validOutput()
@@ -46,6 +53,89 @@ function validPartTwoOutput() {
 }
 
 describe('GPT-6 Luna passage generation', () => {
+  it('requests four C1 texts and comparative questions and extracts actual evidence from multiple texts', async () => {
+    const raw = validPartSixOutput()
+    const createResponse = vi.fn(async () => responseFor(raw))
+    const { draft } = await generatePassageDraft({ part: 6, topic: 'Museums' }, { apiKey: 'test', createResponse })
+    expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: expect.stringMatching(/Part 6 \(Cross-text Multiple Matching\)[\s\S]*CEFR C1[\s\S]*both agreement and disagreement/),
+      text: { format: expect.objectContaining({ schema: expect.objectContaining({ required: ['title', 'texts', 'questions'] }) }) },
+    }))
+    expect(draft.texts).toEqual(raw.texts)
+    expect(draft.text.split('\n\n')).toHaveLength(4)
+    expect(draft.questions).toHaveLength(4)
+    expect(draft.questions[0]!.evidence).toBe(`A: ${raw.texts[0]}\n\nC: ${raw.texts[2]}`)
+    expect(draft.questions[0]!.options.map(option => option.label)).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  it('rejects malformed generated Part 6 texts, questions, evidence references and length', async () => {
+    const raw = validPartSixOutput()
+    const cases = [
+      [{ ...raw, texts: raw.texts.slice(0, 3) }, 'INVALID_PARAGRAPHS'],
+      [{ ...raw, questions: raw.questions.slice(0, 3) }, 'INVALID_DRAFT'],
+      [{ ...raw, texts: raw.texts.map(() => 'Too short.') }, 'INVALID_LENGTH'],
+      [{ ...raw, texts: [`${raw.texts[0]} ${Array.from({ length: 100 }, () => 'word').join(' ')}`, ...raw.texts.slice(1)] }, 'INVALID_LENGTH'],
+      ...[['A'], ['A', 'A'], ['A', 'E'], ['A', 'B']].map(evidenceTexts => [{ ...raw, questions: [{ ...raw.questions[0], evidenceTexts }, ...raw.questions.slice(1)] }, 'INVALID_EVIDENCE_REFERENCE']),
+      [{ ...raw, questions: [{ ...raw.questions[0], explanation: '' }, ...raw.questions.slice(1)] }, 'INVALID_DRAFT'],
+    ] as const
+    for (const [body, code] of cases) await expect(generatePassageDraft({ part: 6, topic: 'Museums' }, { apiKey: 'test', createResponse: async () => responseFor(body) })).rejects.toMatchObject({ code })
+  })
+
+  it('accepts an omitted, empty or whitespace-only Part 4 topic and requests varied subject matter', async () => {
+    for (const body of [{ part: 4 }, { part: 4, topic: '' }, { part: 4, topic: '  \n ' }]) {
+      const createResponse = vi.fn(async () => responseFor(makeTransformationInput()))
+      const { draft } = await generatePassageDraft(body, { apiKey: 'test-key', createResponse })
+      expect(draft.questions).toHaveLength(6)
+      expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+        input: JSON.stringify({ topic: '' }),
+        instructions: expect.stringContaining('If it is empty, choose a broad range of accessible subjects across the six questions'),
+      }))
+    }
+  })
+
+  it('rejects malformed Part 4 topics and still requires topics for the other parts', async () => {
+    const createResponse = vi.fn(async () => responseFor(makeTransformationInput()))
+    for (const topic of [null, 42, [], {}, 'x'.repeat(201)]) {
+      await expect(generatePassageDraft({ part: 4, topic }, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ code: 'INVALID_TOPIC' })
+    }
+    for (const part of [1, 2, 3, 5, 6]) {
+      await expect(generatePassageDraft({ part, topic: '  ' }, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ code: 'INVALID_TOPIC' })
+    }
+    expect(createResponse).not.toHaveBeenCalled()
+  })
+
+  it('requests six C1 transformations and returns a validated editable Part 4 draft', async () => {
+    const input = makeTransformationInput()
+    const createResponse = vi.fn(async () => responseFor(input))
+    const { draft } = await generatePassageDraft({ part: 4, topic: 'Research' }, { apiKey: 'test-key', createResponse })
+    expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: expect.stringMatching(/Part 4 \(Key Word Transformations\)[\s\S]*CEFR C1[\s\S]*Contracted forms count as two words/),
+      text: { format: expect.objectContaining({ schema: expect.objectContaining({
+        required: ['title', 'questions'],
+        properties: expect.objectContaining({ questions: expect.objectContaining({ minItems: 6, maxItems: 6 }) }),
+      }) }) },
+    }))
+    expect(draft).toMatchObject({ part: 4, text: '', sourceType: 'custom', questions: input.questions })
+  })
+
+  it('rejects malformed generated Part 4 questions and alternatives', async () => {
+    const raw = makeTransformationInput()
+    const invalid = [
+      { ...raw, title: '' },
+      { ...raw, questions: raw.questions.slice(0, 5) },
+      ...[
+        { keyWord: 'TWO WORDS' }, { targetSentence: 'I [[2]] your advice.' },
+        { prompt: '' }, { explanation: '' }, { acceptedWords: ['wish that I had taken it seriously'] },
+        { acceptedWords: ['wish I had taken', 'invalid alternative'] },
+      ].map(change => ({ ...raw, questions: [{ ...raw.questions[0], ...change }, ...raw.questions.slice(1)] })),
+    ]
+    for (const body of invalid) {
+      await expect(generatePassageDraft({ part: 4, topic: 'Research' }, {
+        apiKey: 'test-key', createResponse: async () => responseFor(body),
+      })).rejects.toMatchObject({ statusCode: 502, code: 'INVALID_DRAFT' })
+    }
+  })
+
   it('uses the requested canonical model, a bounded nonstored request and a validated draft', async () => {
     const raw = { ...validOutput(), sourceType: 'official', sourceTitle: 'Claimed official material' }
     const createResponse = vi.fn(async () => responseFor(raw))

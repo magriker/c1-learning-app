@@ -11,7 +11,7 @@ const { data: summary, status, error, refresh } = await useFetch('/api/analytics
   <main class="welcome">
     <p class="eyebrow">Cambridge C1 Advanced</p>
     <h1>C1 English Learning App</h1>
-    <p>Reading and Use of English Part 5の学習を、少しずつ。</p>
+    <p>Cambridge C1 AdvancedのReading and Use of Englishを練習できます。</p>
     <section class="practice-intro" aria-labelledby="practice-heading">
       <h2 id="practice-heading">読解演習</h2>
       <p>本文を読み、問題を解き、解説で理解を深めるための学習アプリです。</p>

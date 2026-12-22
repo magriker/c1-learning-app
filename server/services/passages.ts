@@ -42,6 +42,8 @@ export async function getPracticePassage(id: string, prisma: PrismaClient = getP
           order: true,
           prompt: true,
           wordStem: true,
+          keyWord: true,
+          targetSentence: true,
           category: true,
           difficulty: true,
           options: {
@@ -55,9 +57,10 @@ export async function getPracticePassage(id: string, prisma: PrismaClient = getP
   if (!passage) return null
   return {
     ...passage,
-    questions: passage.questions.map(({ wordStem, ...question }) => ({
+    questions: passage.questions.map(({ wordStem, keyWord, targetSentence, ...question }) => ({
       ...question,
       ...(passage.part === 3 ? { wordStem } : {}),
+      ...(passage.part === 4 ? { keyWord, targetSentence } : {}),
     })),
   }
 }

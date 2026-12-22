@@ -33,9 +33,21 @@ it('preserves existing parts, their questions and option-answer history during m
       INSERT INTO "Attempt" ("id", "questionId", "enteredWord", "isCorrect", "categorySnapshot", "answeredAt")
         VALUES ('a2', 'q2', 'TILL', 1, 'grammar', 20);`)
     await apply('20261217030000_word_formation')
-    expect(db.prepare('SELECT part FROM Passage ORDER BY part').all()).toEqual([{ part: 1 }, { part: 2 }, { part: 5 }])
+    db.exec(`INSERT INTO "Passage" ("id", "part", "text", "updatedAt") VALUES ('formation', 3, 'Saved word formation', 1);
+      INSERT INTO "Question" ("id", "passageId", "order", "prompt", "explanation", "category", "updatedAt", "acceptedWordsJson", "wordStem")
+        VALUES ('q3', 'formation', 1, 'Gap 1', 'Existing explanation', 'vocabulary', 1, '["accessible"]', 'ACCESS');`)
+    await apply('20261217040000_key_word_transformations')
+    db.exec(`INSERT INTO "Passage" ("id", "part", "text", "updatedAt") VALUES ('transform', 4, '', 1);
+      INSERT INTO "Question" ("id", "passageId", "order", "prompt", "explanation", "category", "updatedAt", "keyWord", "targetSentence", "acceptedWordsJson")
+        VALUES ('q4', 'transform', 1, 'I regret ignoring it.', 'Saved transformation', 'paraphrasing', 1, 'WISH', 'I [[1]] it.', '["wish I had considered"]');`)
+    await apply('20261217050000_cross_text_matching')
+    expect(db.prepare('SELECT part FROM Passage ORDER BY part').all()).toEqual([{ part: 1 }, { part: 2 }, { part: 3 }, { part: 4 }, { part: 5 }])
+    expect(db.prepare('SELECT keyWord, targetSentence, acceptedWordsJson FROM Question WHERE id = ?').get('q4'))
+      .toEqual({ keyWord: 'WISH', targetSentence: 'I [[1]] it.', acceptedWordsJson: '["wish I had considered"]' })
     expect(db.prepare('SELECT acceptedWordsJson, wordStem FROM Question WHERE id = ?').get('q2'))
       .toEqual({ acceptedWordsJson: '["until","till"]', wordStem: null })
+    expect(db.prepare('SELECT acceptedWordsJson, wordStem, keyWord, targetSentence FROM Question WHERE id = ?').get('q3'))
+      .toEqual({ acceptedWordsJson: '["accessible"]', wordStem: 'ACCESS', keyWord: null, targetSentence: null })
     expect(db.prepare('SELECT selectedOptionLabel, enteredWord, answeredAt FROM Attempt ORDER BY id').all()).toEqual([
       { selectedOptionLabel: 'A', enteredWord: null, answeredAt: 10 },
       { selectedOptionLabel: null, enteredWord: 'TILL', answeredAt: 20 },

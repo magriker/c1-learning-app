@@ -4,7 +4,8 @@ import type { VocabularyInput } from '#shared/types/vocabulary'
 import { vocabularyLimits } from '#shared/types/vocabulary'
 import { syntaxMaxLength, type SyntaxInput } from '#shared/types/syntax'
 import { isWrittenPart, normalizeOpenClozeWord } from '#shared/utils/open-cloze'
-import { isClozePart } from '#shared/utils/passage-input'
+import { isClozePart, requiresCompletedText } from '#shared/utils/passage-input'
+import { normalizeTransformationAnswer } from '#shared/utils/key-word-transformation'
 
 definePageMeta({ key: route => route.query.review === '1' ? `${route.path}?review=1` : route.path })
 const route = useRoute()
@@ -13,9 +14,11 @@ const { data: passage, status, error, refresh } = await useFetch(
 )
 const isPartOne = computed(() => passage.value?.part === 1)
 const isPartThree = computed(() => passage.value?.part === 3)
-const isWritten = computed(() => isWrittenPart(passage.value?.part))
+const isPartSix = computed(() => passage.value?.part === 6)
+const isTransformation = computed(() => passage.value?.part === 4)
+const isWritten = computed(() => isTransformation.value || isWrittenPart(passage.value?.part))
 const isCloze = computed(() => isClozePart(passage.value?.part))
-const isReview = computed(() => isCloze.value && route.query.review === '1')
+const isReview = computed(() => requiresCompletedText(passage.value?.part) && route.query.review === '1')
 const wordStems = computed(() => Object.fromEntries(passage.value?.questions.map(question => [question.order, question.wordStem ?? null]) ?? []))
 const practicePath = computed(() => `/reading/${encodeURIComponent(String(route.params.passageId))}`)
 const completedReview = isReview.value
@@ -36,10 +39,13 @@ const isReady = ref(false)
 onMounted(() => { isReady.value = true })
 const submissionError = ref('')
 const summary = ref<HTMLElement | null>(null)
-const answeredCount = computed(() => passage.value?.questions.filter(question => isWritten.value
-  ? normalizeOpenClozeWord(enteredWords.value[question.order]) !== null
-  : !!answers.value[question.id]).length || 0)
-const hasInvalidWord = computed(() => Object.values(enteredWords.value)
+const answeredCount = computed(() => passage.value?.questions.filter((question) => {
+  const entered = enteredWords.value[question.order]
+  if (isTransformation.value) return normalizeTransformationAnswer(entered, question.keyWord) !== null
+  if (isWritten.value) return normalizeOpenClozeWord(entered) !== null
+  return !!answers.value[question.id]
+}).length || 0)
+const hasInvalidWord = computed(() => !isTransformation.value && Object.values(enteredWords.value)
   .some(word => word.trim() && normalizeOpenClozeWord(word) === null))
 const canSubmit = computed(() => isReady.value && !!passage.value && answeredCount.value === passage.value.questions.length
   && passage.value.questions.length > 0 && !isSubmitting.value && !result.value)
@@ -212,7 +218,7 @@ async function submitAnswers() {
 }
 
 async function restartPractice() {
-  if (isCloze.value) {
+  if (requiresCompletedText(passage.value?.part)) {
     dismissSelectionToolbar()
     showVocabulary.value = false
     lookupInput.value = null
@@ -238,8 +244,8 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
 </script>
 
 <template>
-  <main class="page reading-page">
-    <NuxtLink class="back-link" :to="isCloze ? `/reading?part=${passage?.part}` : '/reading'">← 文章一覧</NuxtLink>
+  <main class="page reading-page" :class="{ 'transformation-page': isTransformation }">
+    <NuxtLink class="back-link" :to="isCloze || isTransformation || isPartSix ? `/reading?part=${passage?.part}` : '/reading'">← 文章一覧</NuxtLink>
     <p v-if="status === 'pending'" role="status">教材を読み込んでいます…</p>
     <div v-else-if="error" role="alert" class="card error">
       <p v-if="error.statusCode === 404">この教材は見つからないか、現在利用できません。</p>
@@ -258,7 +264,7 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
       </div>
       <div v-else-if="result" ref="summary" tabindex="-1" class="card result-summary" role="status">
         <h2>採点結果：{{ result.totalQuestions }}問中{{ result.correctCount }}問正解</h2>
-        <p>回答を保存しました。各問題の正答・解説・根拠を確認しましょう。</p>
+        <p>{{ isTransformation ? '回答を保存しました。各問の正答と言い換えの解説を確認できます。' : '回答を保存しました。各問題の正答・解説・根拠を確認しましょう。' }}</p>
         <button type="button" @click="restartPractice">もう一度解く</button>
         <nav class="page-links" aria-label="結果を振り返る">
           <NuxtLink to="/history">回答履歴を見る →</NuxtLink>
@@ -269,21 +275,24 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
         <NuxtLink :to="practicePath">この教材を解く →</NuxtLink>
       </div>
       <p v-else-if="isPartThree">元の単語を文脈に合う形に変え、各空欄に1語ずつ入力してください。</p>
+      <p v-else-if="isTransformation" id="transformation-instructions">2つの文が同じ意味になるよう、指定語を変えずに使い、空欄に3〜6語を入力してください。短縮形は2語と数えます。</p>
       <p v-else-if="isWritten">本文中の各空欄に英単語を1語ずつ入力し、最後に8問まとめて回答してください。</p>
       <p v-else-if="isPartOne">各空欄に最も合う語句を選び、最後に8問まとめて回答してください。</p>
+      <p v-else-if="isPartSix">A〜Dの4つの文章を読み比べ、各設問に合う筆者を選んでください。同じ筆者を複数回選べます。最後に4問まとめて回答します。</p>
       <p v-else>すべての問題を選択してから、最後にまとめて回答してください。</p>
       <div v-if="!reviewError" class="reading-layout">
-        <section class="passage-pane" aria-labelledby="passage-heading">
-          <h2 id="passage-heading">{{ completedText ? '正答を入れた本文' : '本文' }}</h2>
+        <section v-if="!isTransformation || completedText" class="passage-pane" aria-labelledby="passage-heading">
+          <h2 id="passage-heading">{{ isTransformation ? '正答を入れた英文（設問順）' : completedText ? '正答を入れた本文' : '本文' }}</h2>
           <ClozePassage v-if="isCloze && !completedText" :paragraphs="paragraphs" :words="isWritten ? enteredWords : undefined"
             :stems="isPartThree ? wordStems : undefined"
             :disabled="!isReady || isSubmitting" @navigate="focusGapQuestion" @input="(order, word) => enteredWords[order] = word" />
           <template v-else>
-            <PassageTranslationControl v-if="!isCloze || (isPartThree && completedText)" :passage-id="passage.id"
+            <PassageTranslationControl :passage-id="passage.id"
               @change="paragraphTranslations = $event.paragraphs; showParagraphTranslations = $event.visible" />
             <p class="muted">調べたい単語・表現や1文を選択してください。解説を作成する際は、選択箇所と前後の段落をOpenAIに送ります。</p>
             <article ref="article" lang="en" class="reading-text" tabindex="0" @keyup="captureSelection">
               <template v-for="(paragraph, index) in paragraphs" :key="index">
+                <h3 v-if="isPartSix">Text {{ ['A', 'B', 'C', 'D'][index] }}</h3>
                 <p :id="`paragraph-${index}`" :data-paragraph="index">{{ paragraph }}</p>
                 <p v-if="showParagraphTranslations && paragraphTranslations?.[index]" class="paragraph-translation" lang="ja">{{ paragraphTranslations[index] }}</p>
               </template>
@@ -301,17 +310,23 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
         <section v-if="!isReview" v-show="!showVocabulary" ref="questionPane" class="questions-pane" aria-labelledby="questions-heading" tabindex="-1">
           <h2 id="questions-heading">設問（{{ passage.questions.length }}問）</h2>
           <form id="practice-answers" :novalidate="isWritten" :aria-busy="isSubmitting" @submit.prevent="submitAnswers">
-          <ol v-if="!isWritten || result" class="questions" lang="en">
+          <ol v-if="!isWritten || isTransformation || result" class="questions" lang="en">
             <li v-for="(question, index) in questionsWithResults" :key="question.id" class="card">
-              <p v-if="!isCloze" class="question-number">Question {{ index + 1 }}</p>
-              <h3 :id="`question-${question.id}`" :tabindex="isPartOne ? -1 : undefined">{{ question.prompt }}</h3>
+              <TransformationQuestion v-if="isTransformation" v-model="enteredWords[question.order]" :order="question.order"
+                :prompt="question.prompt" :key-word="question.keyWord" :target-sentence="question.targetSentence"
+                :correct-answer="question.result && 'acceptedWords' in question.result ? question.result.acceptedWords[0] : undefined"
+                :disabled="!isReady || isSubmitting" />
+              <template v-else>
+                <p v-if="!isCloze" class="question-number">Question {{ index + 1 }}</p>
+                <h3 :id="`question-${question.id}`" :tabindex="isPartOne ? -1 : undefined">{{ question.prompt }}</h3>
+              </template>
               <fieldset v-if="!isWritten" :aria-labelledby="`question-${question.id}`" :disabled="!isReady || isSubmitting || !!result">
-              <ol class="options" aria-label="Answer options">
+              <ol class="options" :class="{ 'text-matching-options': isPartSix }" :aria-label="isPartSix ? '筆者を選択' : 'Answer options'">
                 <li v-for="option in question.options" :key="option.id">
                   <label class="option-choice">
                   <input v-model="answers[question.id]" type="radio" :name="question.id" :value="option.id" required>
                   <span class="option-label">{{ option.label }}</span>
-                  <span>{{ option.text }}</span>
+                  <span v-if="!isPartSix">{{ option.text }}</span>
                   </label>
                 </li>
               </ol>
@@ -323,13 +338,17 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
                 <template v-if="'enteredWord' in question.result">
                   <p v-if="isPartThree">元の単語：<span lang="en">{{ question.wordStem }}</span></p>
                   <p>あなたの回答：<span lang="en">{{ question.result.enteredWord }}</span></p>
-                  <p>正答：<span lang="en">{{ question.result.acceptedWords.join(' / ') }}</span></p>
+                  <template v-if="isTransformation">
+                    <p>正答：<span lang="en">{{ question.result.acceptedWords[0] }}</span></p>
+                    <p v-if="question.result.acceptedWords.length > 1">別解：<span lang="en">{{ question.result.acceptedWords.slice(1).join(' / ') }}</span></p>
+                  </template>
+                  <p v-else>正答：<span lang="en">{{ question.result.acceptedWords.join(' / ') }}</span></p>
                 </template>
                 <template v-else>
                   <p>あなたの回答：{{ question.result.selectedOption.label }}</p>
                   <p>正答：{{ question.result.correctOption.label }} — <span lang="en">{{ question.result.correctOption.text }}</span></p>
                 </template>
-                <h4>解説</h4>
+                <h4>{{ isTransformation ? '言い換えの解説' : '解説' }}</h4>
                 <p>{{ question.result.explanation }}</p>
                 <template v-if="question.result.evidence">
                   <h4>根拠</h4>

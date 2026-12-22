@@ -3,12 +3,13 @@ export interface CreatedPassage {
   title: string | null
 }
 
-export type PassagePart = 1 | 2 | 3 | 5
+export type PassagePart = 1 | 2 | 3 | 4 | 5 | 6
 
 export interface PassageInput {
   part?: PassagePart
   title: string
   text: string
+  texts?: string[]
   sourceType: string
   sourceTitle: string
   sourceReference: string
@@ -21,6 +22,8 @@ export interface PassageInput {
     correctOptionLabel: string
     acceptedWords?: string[]
     wordStem?: string
+    keyWord?: string
+    targetSentence?: string
     options: { label: string, text: string }[]
   }[]
 }

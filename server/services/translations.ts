@@ -2,6 +2,7 @@ import OpenAI from 'openai'
 import type { Response, ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses'
 import type { PrismaClient } from '../generated/prisma/client'
 import type { PassageTranslations } from '../../shared/types/translations'
+import { requiresCompletedText } from '../../shared/utils/passage-input'
 import { getPrisma } from '../utils/prisma'
 import { passageTextHash, readPassageTranslationData } from '../utils/passage-translations'
 import { getCompletedClozeText } from './cloze-review'
@@ -18,7 +19,7 @@ async function getTranslationSource(id: string, prisma: PrismaClient) {
     where: { id }, select: { id: true, part: true, text: true, translationJson: true },
   })
   if (!passage) throw new TranslationError(404, '教材が見つかりません。', 'PASSAGE_NOT_FOUND')
-  const text = passage.part === 3 ? await getCompletedClozeText(passage, prisma) : passage.text
+  const text = requiresCompletedText(passage.part) ? await getCompletedClozeText(passage, prisma) : passage.text
   if (text === null) throw new TranslationError(403, '全問に回答した後の本文から日本語訳を作成できます。', 'PASSAGE_NOT_COMPLETED')
   return { passage, text }
 }
@@ -88,7 +89,7 @@ paragraph with its original zero-based index. Return only the requested JSON.`,
       const translated: string[] = Array.from({ length: paragraphs.length })
       for (const item of translations) translated[item.paragraphIndex] = item.japanese.trim()
       const updated = await prisma.$transaction(async tx => {
-        if (passage.part === 3 && await getCompletedClozeText(passage, tx) !== sourceText) return 0
+        if (requiresCompletedText(passage.part) && await getCompletedClozeText(passage, tx) !== sourceText) return 0
         const result = await tx.passage.updateMany({
           where: { id, part: passage.part, text: passage.text, translationJson: previousJson },
           data: { translationJson: JSON.stringify({ model: 'gpt-6-luna', sourceHash: passageTextHash(sourceText), paragraphs: translated }) },

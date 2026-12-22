@@ -11,6 +11,8 @@ import { getVocabularyDetail, saveVocabulary } from '../../server/services/vocab
 import { explainVocabulary } from '../../server/services/vocabulary-generation'
 import { vocabularyGeneral, vocabularyExplanation } from '../helpers/vocabulary'
 import { PART_THREE_SAMPLE_ID, seedPartThreeSample } from '../../prisma/seed-part-three'
+import { seedPartOneSample } from '../../prisma/seed-part-one'
+import { seedPartTwoSample } from '../../prisma/seed-part-two'
 import { submitPassageAnswers } from '../../server/services/attempts'
 
 describe('saved paragraph translations independent of vocabulary generation', () => {
@@ -91,9 +93,12 @@ describe('saved paragraph translations independent of vocabulary generation', ()
     expect((await getPassageTranslations(passage.id, database.prisma)).paragraphs).toBeNull()
   })
 
-  it('translates the completed Part 3 passage after submission and reuses it only for the same answer key', async () => {
-    await seedPartThreeSample(database.prisma)
-    const id = PART_THREE_SAMPLE_ID
+  it.each([
+    { part: 1, seed: seedPartOneSample },
+    { part: 2, seed: seedPartTwoSample },
+    { part: 3, seed: seedPartThreeSample },
+  ])('translates the completed Part $part passage after submission and reuses it for the same answer key', async ({ part, seed }) => {
+    const { id } = await seed(database.prisma)
     const passage = await getPracticePassage(id, database.prisma)
     const createResponse = vi.fn(async (request: { input?: unknown }) => {
       const { paragraphs } = JSON.parse(String(request.input))
@@ -107,7 +112,9 @@ describe('saved paragraph translations independent of vocabulary generation', ()
     await expect(generatePassageTranslations(id, database.prisma, { apiKey: 'test', createResponse })).rejects.toMatchObject({ statusCode: 403 })
     expect(createResponse).not.toHaveBeenCalled()
     const result = await submitPassageAnswers({
-      passageId: id, answers: passage!.questions.map(question => ({ questionId: question.id, enteredWord: 'wrong' })),
+      passageId: id, answers: passage!.questions.map(question => part === 1
+        ? { questionId: question.id, selectedOptionId: question.options[0]!.id }
+        : { questionId: question.id, enteredWord: 'wrong' }),
     }, database.prisma)
     const saved = await generatePassageTranslations(id, database.prisma, { apiKey: 'test', createResponse })
     expect(JSON.parse(String(createResponse.mock.calls[0]![0].input))).toEqual({
@@ -117,12 +124,22 @@ describe('saved paragraph translations independent of vocabulary generation', ()
     await expect(generatePassageTranslations(id, database.prisma, { apiKey: '', createResponse })).resolves.toEqual(saved)
     expect(createResponse).toHaveBeenCalledTimes(1)
     expect((await getPracticePassage(id, database.prisma))?.text).toContain('[[1]]')
+  })
 
+  it('rejects stale Part 3 translations when an answer changes, including during generation', async () => {
+    await seedPartThreeSample(database.prisma)
+    const id = PART_THREE_SAMPLE_ID
+    const passage = await getPracticePassage(id, database.prisma)
+    await submitPassageAnswers({
+      passageId: id, answers: passage!.questions.map(question => ({ questionId: question.id, enteredWord: 'wrong' })),
+    }, database.prisma)
+    const translated = { translations: Array.from({ length: 3 }, (_, paragraphIndex) => ({ paragraphIndex, japanese: `第${paragraphIndex + 1}段落の訳` })) }
+    await generatePassageTranslations(id, database.prisma, { apiKey: 'test', createResponse: async () => response(translated) })
     await database.prisma.question.update({ where: { id: passage!.questions[0]!.id }, data: { acceptedWordsJson: '["available"]' } })
     expect((await getPassageTranslations(id, database.prisma)).paragraphs).toBeNull()
-    const changingSource = async (request: { input?: unknown }) => {
+    const changingSource = async () => {
       await database.prisma.question.update({ where: { id: passage!.questions[0]!.id }, data: { acceptedWordsJson: '["accessible"]' } })
-      return createResponse(request)
+      return response(translated)
     }
     await expect(generatePassageTranslations(id, database.prisma, { apiKey: 'test', createResponse: changingSource }))
       .rejects.toMatchObject({ statusCode: 409, code: 'SOURCE_CHANGED' })

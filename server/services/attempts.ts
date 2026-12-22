@@ -1,9 +1,10 @@
 import type { AnswerResult, SubmissionResult } from '../../shared/types/attempts'
 import { isWrittenPart, normalizeOpenClozeWord } from '../../shared/utils/open-cloze'
+import { normalizeTransformationAnswer, transformationAnswerMaxLength } from '../../shared/utils/key-word-transformation'
 import type { PrismaClient } from '../generated/prisma/client'
 import { getPrisma } from '../utils/prisma'
 import { isClozePart } from '../../shared/utils/passage-input'
-import { completeClozeText, readAcceptedWords } from './cloze-review'
+import { completeClozeText, completeTransformationText, readAcceptedWords } from './cloze-review'
 
 export class SubmissionError extends Error {
   constructor(public statusCode: 400 | 404 | 409, message: string) {
@@ -31,10 +32,11 @@ function parseSubmission(body: unknown) {
     if (answer.enteredWord === undefined && isId(answer.selectedOptionId)) {
       return { questionId: answer.questionId, selectedOptionId: answer.selectedOptionId }
     }
-    if (answer.selectedOptionId === undefined && typeof answer.enteredWord === 'string' && normalizeOpenClozeWord(answer.enteredWord)) {
-      return { questionId: answer.questionId, enteredWord: answer.enteredWord.trim() }
+    if (answer.selectedOptionId === undefined && typeof answer.enteredWord === 'string'
+      && answer.enteredWord.length <= transformationAnswerMaxLength && answer.enteredWord.trim()) {
+      return { questionId: answer.questionId, enteredWord: answer.enteredWord }
     }
-    throw new SubmissionError(400, '空欄には英単語を1語ずつ入力してください。')
+    throw new SubmissionError(400, '回答の形式が正しくありません。')
   })
   if (new Set(answers.map(answer => answer.questionId)).size !== answers.length) {
     throw new SubmissionError(400, '同じ問題に複数の回答が指定されています。')
@@ -56,13 +58,14 @@ export async function submitPassageAnswers(body: unknown, prisma: PrismaClient =
           where: { isArchived: false },
           orderBy: { order: 'asc' },
           select: {
-            id: true, order: true, category: true, explanation: true, evidence: true, acceptedWordsJson: true,
+            id: true, order: true, category: true, explanation: true, evidence: true, acceptedWordsJson: true, keyWord: true, targetSentence: true,
             options: { select: { id: true, label: true, text: true, isCorrect: true } },
           },
         },
       },
     })
     if (!passage) throw new SubmissionError(404, 'この教材は現在利用できません。')
+    if (passage.part === 6 && passage.questions.length !== 4) throw new SubmissionError(409, 'Part 6の教材には4問の設問が必要です。')
     const selected = new Map(submission.answers.map(answer => [answer.questionId, answer]))
     if (!passage.questions.length || submission.answers.length !== passage.questions.length
       || passage.questions.some(question => !selected.has(question.id))) {
@@ -71,18 +74,29 @@ export async function submitPassageAnswers(body: unknown, prisma: PrismaClient =
     const results = passage.questions.map((question): AnswerResult => {
       const answer = selected.get(question.id)!
       const details = { questionId: question.id, explanation: question.explanation, evidence: question.evidence }
-      if (isWrittenPart(passage.part)) {
-        if (answer.enteredWord === undefined) throw new SubmissionError(400, '空欄に英単語を1語ずつ入力してください。')
-        const acceptedWords = readAcceptedWords(question.acceptedWordsJson)
+      const isTransformation = passage.part === 4
+      if (isTransformation || isWrittenPart(passage.part)) {
+        const normalize = isTransformation
+          ? (input: unknown) => normalizeTransformationAnswer(input, question.keyWord)
+          : normalizeOpenClozeWord
+        const acceptedWords = readAcceptedWords(question.acceptedWordsJson, normalize)
         if (!acceptedWords) throw new SubmissionError(409, '教材の正答設定を確認する必要があります。')
-        const normalized = normalizeOpenClozeWord(answer.enteredWord)
-        return { ...details, enteredWord: answer.enteredWord, acceptedWords, isCorrect: acceptedWords.some(word => normalizeOpenClozeWord(word) === normalized) }
+        const normalized = normalize(answer.enteredWord)
+        if (answer.enteredWord === undefined || !normalized) {
+          throw new SubmissionError(400, isTransformation
+            ? '各空欄には指定語を変えずに使い、英語で3〜6語を入力してください。'
+            : '空欄には英単語を1語ずつ入力してください。')
+        }
+        return { ...details, enteredWord: answer.enteredWord.trim(), acceptedWords, isCorrect: acceptedWords.some(word => normalize(word) === normalized) }
       }
       const selectedOption = question.options.find(option => option.id === answer.selectedOptionId)
       if (!selectedOption) throw new SubmissionError(400, '選択肢が回答対象の問題に属していません。')
       const correctOptions = question.options.filter(option => option.isCorrect)
       if (question.options.length !== 4 || correctOptions.length !== 1) {
         throw new SubmissionError(409, '教材の正答設定を確認する必要があります。')
+      }
+      if (passage.part === 6 && !['A', 'B', 'C', 'D'].every(label => question.options.some(option => option.label === label))) {
+        throw new SubmissionError(409, '教材の筆者の選択肢を確認する必要があります。')
       }
       const correctOption = correctOptions[0]!
       return {
@@ -93,12 +107,13 @@ export async function submitPassageAnswers(body: unknown, prisma: PrismaClient =
       }
     })
     const isCloze = isClozePart(passage.part)
-    const completedText = isCloze ? completeClozeText(passage.text, new Map(results.map((result, index) => [
+    const completedText = passage.part === 4 ? completeTransformationText(passage.questions) : isCloze ? completeClozeText(passage.text, new Map(results.map((result, index) => [
       passage.questions[index]!.order, 'acceptedWords' in result ? result.acceptedWords[0]! : result.correctOption.text,
     ]))) : null
     if (isCloze && (results.length !== 8 || completedText === null)) {
       throw new SubmissionError(409, '教材の空欄設定を確認する必要があります。')
     }
+    if (passage.part === 4 && completedText === null) throw new SubmissionError(409, '教材の空欄設定を確認する必要があります。')
     const answeredAt = new Date()
     await transaction.attempt.createMany({
       data: results.map((result, index) => ({

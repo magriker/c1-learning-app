@@ -2,22 +2,27 @@
 import type { CreatedPassage, PassagePart } from '#shared/types/materials'
 import { generationTopicMaxLength, type GeneratedPassageDraft } from '#shared/types/generation'
 import { categoryLabels } from '#shared/utils/learning'
-import { difficultyLabels, emptyPassageInput, fieldLimits, optionLabels, sourceLabels, validatePassageInput } from '#shared/utils/passage-input'
+import { difficultyLabels, emptyPassageInput, fieldLimits, isClozePart, optionLabels, sourceLabels, validatePassageInput } from '#shared/utils/passage-input'
 import { isWrittenPart, openClozeAcceptedWordLimit, openClozeWordMaxLength } from '#shared/utils/open-cloze'
+import { transformationAnswerMaxLength } from '#shared/utils/key-word-transformation'
 
 useHead({ title: '教材の新規登録 | C1 English Learning App' })
 const part = ref<PassagePart>(5)
-const drafts = reactive({ 1: emptyPassageInput(1), 2: emptyPassageInput(2), 3: emptyPassageInput(3), 5: emptyPassageInput(5) })
+const drafts = reactive({ 1: emptyPassageInput(1), 2: emptyPassageInput(2), 3: emptyPassageInput(3), 4: emptyPassageInput(4), 5: emptyPassageInput(5), 6: emptyPassageInput(6) })
 const writtenAnswerLists = reactive({
   2: drafts[2].questions.map(() => ''),
   3: drafts[3].questions.map(() => ''),
+  4: drafts[4].questions.map(() => ''),
 })
-const answerLists = computed(() => writtenAnswerLists[part.value === 3 ? 3 : 2])
+const answerLists = computed(() => writtenAnswerLists[part.value === 4 ? 4 : part.value === 3 ? 3 : 2])
 const draft = computed(() => drafts[part.value])
 const isPartOne = computed(() => part.value === 1)
 const isPartThree = computed(() => part.value === 3)
-const isWritten = computed(() => isWrittenPart(part.value))
-const isCloze = computed(() => part.value !== 5)
+const isPartSix = computed(() => part.value === 6)
+const matchingTexts = computed(() => draft.value.texts ?? [])
+const isTransformation = computed(() => part.value === 4)
+const isWritten = computed(() => isTransformation.value || isWrittenPart(part.value))
+const isCloze = computed(() => isClozePart(part.value))
 const questionCount = computed(() => draft.value.questions.length)
 const ready = ref(false)
 onMounted(() => { ready.value = true })
@@ -27,7 +32,7 @@ const saveError = ref('')
 const errorSummary = ref<HTMLElement | null>(null)
 const successSummary = ref<HTMLElement | null>(null)
 const created = ref<CreatedPassage | null>(null)
-const topics = reactive({ 1: '', 2: '', 3: '', 5: '' })
+const topics = reactive({ 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' })
 const topic = computed({
   get: () => topics[part.value],
   set: value => { topics[part.value] = value },
@@ -38,11 +43,12 @@ const generationError = ref('')
 const generationNotice = ref<HTMLElement | null>(null)
 const generatedNotice = ref(false)
 const pendingGenerated = ref<GeneratedPassageDraft | null>(null)
-const defaultCategory = computed(() => part.value === 2 ? 'grammar' : isCloze.value ? 'vocabulary' : '')
+const defaultCategory = computed(() => isPartSix.value ? 'author_attitude' : isTransformation.value ? 'paraphrasing' : part.value === 2 ? 'grammar' : isCloze.value ? 'vocabulary' : '')
 const hasInput = computed(() => !!(draft.value.title.trim() || draft.value.text.trim() || draft.value.sourceTitle.trim()
+  || (isPartSix.value && matchingTexts.value.some(text => text.trim()))
   || (isWritten.value && answerLists.value.some(words => words.trim()))
   || draft.value.sourceReference.trim() || draft.value.sourceType !== 'custom' || draft.value.questions.some(question => question.prompt.trim()
-    || question.wordStem?.trim() || question.category !== defaultCategory.value || question.difficulty !== 'medium' || question.correctOptionLabel || question.explanation.trim() || question.evidence.trim()
+    || question.wordStem?.trim() || question.keyWord?.trim() || question.targetSentence?.trim() || question.category !== defaultCategory.value || question.difficulty !== 'medium' || question.correctOptionLabel || question.explanation.trim() || question.evidence.trim()
     || question.options.some(option => option.text.trim()))))
 const fieldId = (path: string) => `field-${path.replaceAll('.', '-')}`
 
@@ -56,7 +62,7 @@ function changePart() {
 
 async function applyGenerated(result: GeneratedPassageDraft) {
   drafts[part.value] = { ...result.draft, part: part.value }
-  if (part.value === 2 || part.value === 3) {
+  if (part.value === 2 || part.value === 3 || part.value === 4) {
     writtenAnswerLists[part.value] = result.draft.questions.map(question => question.acceptedWords?.join(', ') ?? '')
   }
   pendingGenerated.value = null
@@ -71,8 +77,10 @@ async function generate() {
   if (!ready.value || saving.value || generating.value || created.value || pendingGenerated.value) return
   topicError.value = ''
   generationError.value = ''
-  if (!topic.value.trim() || topic.value.trim().length > generationTopicMaxLength) {
-    topicError.value = `テーマを1〜${generationTopicMaxLength}文字で入力してください。`
+  if ((!topic.value.trim() && !isTransformation.value) || topic.value.trim().length > generationTopicMaxLength) {
+    topicError.value = isTransformation.value
+      ? `テーマは${generationTopicMaxLength}文字以内で入力してください。`
+      : `テーマを1〜${generationTopicMaxLength}文字で入力してください。`
     return
   }
   generating.value = true
@@ -136,20 +144,26 @@ async function save() {
         <option :value="1">Part 1 · 4択穴埋め</option>
         <option :value="2">Part 2 · 1語穴埋め</option>
         <option :value="3">Part 3 · 語形変化</option>
+        <option :value="4">Part 4 · 指定語で言い換え</option>
         <option :value="5">Part 5 · 長文読解</option>
+        <option :value="6">Part 6 · 意見の比較</option>
       </select>
       <p v-if="errors.part" id="part-error" class="error">{{ errors.part }}</p>
     </div>
-    <p>本文と{{ questionCount }}問の設問をまとめて登録します。{{ isWritten ? '正答はそれぞれ英単語1語です。' : '各問の選択肢はA〜Dの4つです。' }}</p>
+    <p v-if="isTransformation">6問の言い換え問題をまとめて登録します。正答・別解は指定語を変えずに使って3〜6語にします。短縮形は2語と数えます。</p>
+    <p v-else-if="isPartSix">共通テーマの文章A〜Dと、意見の一致・相違を問う4問を登録します。各問の正答は筆者A〜Dから選び、同じ筆者を複数回正答にできます。</p>
+    <p v-else>本文と{{ questionCount }}問の設問をまとめて登録します。{{ isWritten ? '正答はそれぞれ英単語1語です。' : '各問の選択肢はA〜Dの4つです。' }}</p>
     <section v-if="!created" aria-labelledby="generation-heading" :aria-busy="generating">
       <h2 id="generation-heading">AIで教材の下書きを作る</h2>
-      <p>テーマからC1向けの{{ isCloze ? '空欄付きの英文と8問' : '英文と6問' }}を作ります。例：都市の緑化、働き方、心理学。</p>
+      <p v-if="isTransformation">C1向けの言い換え問題6問と正答・別解・解説を作ります。テーマが空欄なら、幅広い題材から出題します。</p>
+      <p v-else-if="isPartSix">テーマからC1レベルの文章A〜Dと、筆者の意見を比較する4問・正答・日本語解説・根拠を作ります。</p>
+      <p v-else>テーマからC1向けの{{ isCloze ? '空欄付きの英文と8問' : '英文と6問' }}を作ります。例：都市の緑化、働き方、心理学。</p>
       <p class="muted">生成時はテーマをOpenAIへ送信し、API利用料が発生します。下書きは内容を確認してから登録してください。</p>
       <fieldset :disabled="!ready || saving || generating || !!pendingGenerated">
-        <MaterialTextField id="generation-topic" v-model="topic" label="テーマ" required :max-length="generationTopicMaxLength" :error="topicError" />
-        <button type="button" :disabled="!ready || saving || generating || !!pendingGenerated" @click="generate">{{ generating ? '生成中…' : 'テーマから教材を生成する' }}</button>
+        <MaterialTextField id="generation-topic" v-model="topic" label="テーマ" :required="!isTransformation" :max-length="generationTopicMaxLength" :error="topicError" />
+        <button type="button" :disabled="!ready || saving || generating || !!pendingGenerated" @click="generate">{{ generating ? '生成中…' : isTransformation ? '教材の下書きを生成する' : 'テーマから教材を生成する' }}</button>
       </fieldset>
-      <p v-if="generating" role="status">本文・{{ questionCount }}問・解説を生成しています。完了までこのままお待ちください。</p>
+      <p v-if="generating" role="status">{{ isTransformation ? '言い換え問題6問と正答・解説' : `本文・${questionCount}問・解説` }}を生成しています。完了までこのままお待ちください。</p>
       <p v-if="generationError" class="error" role="alert">{{ generationError }}</p>
       <div v-if="pendingGenerated" class="archive-confirmation" role="status">
         <p>すでに入力した内容があります。生成結果で置き換えますか？</p>
@@ -158,17 +172,17 @@ async function save() {
       </div>
       <div v-if="generatedNotice" ref="generationNotice" tabindex="-1" class="card result-summary" role="status">
         <h3>生成した下書きを読み込みました</h3>
-        <p>{{ isPartThree ? '空欄と元の単語・正答・解説' : isWritten ? '空欄と正答・別解・解説' : isPartOne ? '空欄と選択肢・正答・解説' : '本文・正答・解説・根拠' }}を確認し、必要な箇所を修正してから、末尾の「教材を登録する」を押してください。</p>
+        <p>{{ isTransformation ? '元の文・指定語・空欄付きの文・正答・別解・解説' : isPartThree ? '空欄と元の単語・正答・解説' : isWritten ? '空欄と正答・別解・解説' : isPartOne ? '空欄と選択肢・正答・解説' : '本文・正答・解説・根拠' }}を確認し、必要な箇所を修正してから、末尾の「教材を登録する」を押してください。</p>
       </div>
     </section>
     <nav class="page-links" aria-label="入力項目へ移動">
-      <a href="#passage-fields">本文・出典</a>
+      <a href="#passage-fields">{{ isTransformation ? 'タイトル・出典' : '本文・出典' }}</a>
       <a v-for="index in questionCount" :key="index" :href="`#question-fields-${index}`">{{ isCloze ? '空欄' : '設問' }}{{ index }}</a>
     </nav>
     <div v-if="created" ref="successSummary" tabindex="-1" class="card result-summary" role="status">
       <h2>教材を登録しました</h2>
       <p>{{ created.title || 'タイトルなし' }}</p>
-      <PassageTranslationControl v-if="!isCloze" :passage-id="created.id" auto-generate />
+      <PassageTranslationControl v-if="part === 5" :passage-id="created.id" auto-generate />
       <nav class="page-links" aria-label="登録した教材">
         <NuxtLink :to="`/reading/${created.id}`">登録した教材を解く →</NuxtLink>
         <NuxtLink to="/questions">教材管理へ戻る →</NuxtLink>
@@ -182,10 +196,16 @@ async function save() {
     <form novalidate :aria-busy="saving" @submit.prevent="save">
       <fieldset :disabled="!ready || saving || generating || !!pendingGenerated || !!created">
         <section id="passage-fields" aria-labelledby="passage-fields-heading">
-          <h2 id="passage-fields-heading">本文・出典</h2>
-          <p v-if="!isCloze" class="muted">登録後、本文をOpenAIへ送って段落ごとの日本語訳を別途作成・保存します。翻訳に失敗しても教材は登録されます。</p>
+          <h2 id="passage-fields-heading">{{ isTransformation ? 'タイトル・出典' : '本文・出典' }}</h2>
+          <p v-if="part === 5" class="muted">登録後、本文をOpenAIへ送って段落ごとの日本語訳を別途作成・保存します。翻訳に失敗しても教材は登録されます。</p>
           <MaterialTextField id="field-title" v-model="draft.title" label="タイトル" :max-length="fieldLimits.title" :error="errors.title" />
-          <MaterialTextField id="field-text" v-model="draft.text" label="本文" multiline :rows="12" required :max-length="fieldLimits.text" :error="errors.text"
+          <template v-if="isPartSix">
+            <p v-if="errors.texts" id="field-texts" class="error">{{ errors.texts }}</p>
+            <MaterialTextField v-for="(label, index) in optionLabels" :id="fieldId(`texts.${index}`)" :key="label"
+              :model-value="matchingTexts[index] ?? ''" @update:model-value="matchingTexts[index] = $event"
+              :label="`文章${label}`" multiline :rows="7" required :max-length="fieldLimits.matchingText" :error="errors[`texts.${index}`]" />
+          </template>
+          <MaterialTextField v-else-if="!isTransformation" id="field-text" v-model="draft.text" label="本文" multiline :rows="12" required :max-length="fieldLimits.text" :error="errors.text"
             :hint="isCloze ? '空欄は半角の [[1]] から [[8]] までを順番に1回ずつ入れます。例：It was not [[1]] then that we understood.' : undefined" />
           <div class="form-field">
             <label for="field-sourceType">出典種別（必須）</label>
@@ -200,17 +220,22 @@ async function save() {
         <p v-if="errors.questions" id="field-questions" class="error">{{ errors.questions }}</p>
         <section v-for="(question, index) in draft.questions" :id="`question-fields-${index + 1}`" :key="`${part}-${index}`" :aria-labelledby="`question-heading-${index + 1}`" class="question-fields">
           <h2 :id="`question-heading-${index + 1}`">{{ isCloze ? '空欄' : '設問' }}{{ index + 1 }}</h2>
+          <template v-if="isTransformation">
+            <MaterialTextField :id="fieldId(`questions.${index}.prompt`)" v-model="question.prompt" label="元の文" multiline required :max-length="fieldLimits.prompt" :error="errors[`questions.${index}.prompt`]" />
+            <MaterialTextField :id="fieldId(`questions.${index}.keyWord`)" :model-value="question.keyWord ?? ''" @update:model-value="question.keyWord = $event" label="指定語" required :max-length="openClozeWordMaxLength" :error="errors[`questions.${index}.keyWord`]" />
+            <MaterialTextField :id="fieldId(`questions.${index}.targetSentence`)" :model-value="question.targetSentence ?? ''" @update:model-value="question.targetSentence = $event" label="空欄付きの文" multiline required :max-length="fieldLimits.prompt" :error="errors[`questions.${index}.targetSentence`]" hint="各問の空欄を半角の [[1]] で1回だけ示します。例：I [[1]] your advice." />
+          </template>
           <MaterialTextField v-if="isPartThree" :id="fieldId(`questions.${index}.wordStem`)"
             :model-value="question.wordStem ?? ''" @update:model-value="question.wordStem = $event"
             label="元の単語" required :max-length="openClozeWordMaxLength" :error="errors[`questions.${index}.wordStem`]" />
           <MaterialTextField v-if="isWritten" :id="fieldId(`questions.${index}.acceptedWords`)"
             :model-value="answerLists[index] ?? ''" @update:model-value="answerLists[index] = $event"
-            label="正答" required :max-length="(openClozeWordMaxLength + 2) * openClozeAcceptedWordLimit"
-            :hint="index === 0 ? `別解がある場合はカンマで区切ります（例：${isPartThree ? 'authorisation, authorization' : 'until, till'}）。最初の語を採点後の本文に使います。` : undefined"
+            :label="isTransformation ? '正答・別解' : '正答'" required :max-length="((isTransformation ? transformationAnswerMaxLength : openClozeWordMaxLength) + 2) * openClozeAcceptedWordLimit"
+            :hint="index === 0 ? isTransformation ? '正答を最初に書き、別解をカンマで区切ります。例：wish I had taken, wish that I had taken' : `別解がある場合はカンマで区切ります（例：${isPartThree ? 'authorisation, authorization' : 'until, till'}）。最初の語を採点後の本文に使います。` : undefined"
             :error="errors[`questions.${index}.acceptedWords`]" />
           <template v-else>
           <MaterialTextField v-if="!isCloze" :id="fieldId(`questions.${index}.prompt`)" v-model="question.prompt" label="設問文" multiline required :max-length="fieldLimits.prompt" :error="errors[`questions.${index}.prompt`]" />
-          <div class="form-field">
+          <div v-if="!isPartSix" class="form-field">
             <label :for="fieldId(`questions.${index}.category`)">カテゴリ（必須）</label>
             <select :id="fieldId(`questions.${index}.category`)" v-model="question.category" required :aria-invalid="!!errors[`questions.${index}.category`]" :aria-describedby="errors[`questions.${index}.category`] ? `category-error-${index}` : undefined">
               <option value="">選択してください</option>
@@ -218,7 +243,7 @@ async function save() {
             </select>
             <p v-if="errors[`questions.${index}.category`]" :id="`category-error-${index}`" class="error">{{ errors[`questions.${index}.category`] }}</p>
           </div>
-          <div class="form-field">
+          <div v-if="!isPartSix" class="form-field">
             <label :for="fieldId(`questions.${index}.difficulty`)">難易度（必須）</label>
             <select :id="fieldId(`questions.${index}.difficulty`)" v-model="question.difficulty" required :aria-invalid="!!errors[`questions.${index}.difficulty`]" :aria-describedby="errors[`questions.${index}.difficulty`] ? `difficulty-error-${index}` : undefined">
               <option v-for="(label, value) in difficultyLabels" :key="value" :value="value">{{ label }}</option>
@@ -226,7 +251,9 @@ async function save() {
             <p v-if="errors[`questions.${index}.difficulty`]" :id="`difficulty-error-${index}`" class="error">{{ errors[`questions.${index}.difficulty`] }}</p>
           </div>
           <p v-if="errors[`questions.${index}.options`]" :id="fieldId(`questions.${index}.options`)" class="error">{{ errors[`questions.${index}.options`] }}</p>
-          <MaterialTextField v-for="(option, optionIndex) in question.options" :id="fieldId(`questions.${index}.options.${optionIndex}.text`)" :key="option.label" v-model="option.text" :label="`選択肢${option.label}`" required :max-length="fieldLimits.option" :error="errors[`questions.${index}.options.${optionIndex}.text`]" />
+          <template v-if="!isPartSix">
+            <MaterialTextField v-for="(option, optionIndex) in question.options" :id="fieldId(`questions.${index}.options.${optionIndex}.text`)" :key="option.label" v-model="option.text" :label="`選択肢${option.label}`" required :max-length="fieldLimits.option" :error="errors[`questions.${index}.options.${optionIndex}.text`]" />
+          </template>
           <div class="form-field">
             <label :for="fieldId(`questions.${index}.correctOptionLabel`)">正答（必須）</label>
             <select :id="fieldId(`questions.${index}.correctOptionLabel`)" v-model="question.correctOptionLabel" required :aria-invalid="!!errors[`questions.${index}.correctOptionLabel`]" :aria-describedby="errors[`questions.${index}.correctOptionLabel`] ? `correct-error-${index}` : undefined">
@@ -237,10 +264,10 @@ async function save() {
           </div>
           </template>
           <MaterialTextField :id="fieldId(`questions.${index}.explanation`)" v-model="question.explanation" label="解説" multiline required :max-length="fieldLimits.explanation" :error="errors[`questions.${index}.explanation`]" />
-          <MaterialTextField v-if="!isWritten" :id="fieldId(`questions.${index}.evidence`)" v-model="question.evidence" label="根拠" multiline :max-length="fieldLimits.evidence" :error="errors[`questions.${index}.evidence`]" />
+          <MaterialTextField v-if="!isWritten" :id="fieldId(`questions.${index}.evidence`)" v-model="question.evidence" :label="isPartSix ? '比較の根拠' : '根拠'" multiline :required="isPartSix" :max-length="fieldLimits.evidence" :error="errors[`questions.${index}.evidence`]" />
         </section>
         <div class="submission-panel">
-          <p>本文と{{ questionCount }}問の入力が終わったら登録してください。</p>
+          <p>{{ isTransformation ? '6問すべて' : `本文と${questionCount}問` }}の入力が終わったら登録してください。</p>
           <button type="submit" :disabled="!ready || saving || generating || !!pendingGenerated || !!created">{{ saving ? '登録中…' : '教材を登録する' }}</button>
         </div>
       </fieldset>

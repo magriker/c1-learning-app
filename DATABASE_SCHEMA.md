@@ -4,7 +4,7 @@
 - 状態: 草案
 - データベース: SQLite
 - ORM: Prisma
-- 対象範囲: Reading and Use of English Part 1・2・3・5の演習
+- 対象範囲: Reading and Use of English Part 1〜6の演習
 
 ## 1. 設計方針
 
@@ -15,11 +15,15 @@ MVPでは、次の4種類の情報を保存する。
 3. **QuestionOption（選択肢）:** 4つの選択肢（A〜D）のうちの1つ。
 4. **Attempt（回答履歴）:** 学習者が送信した1回の回答。
 
-本文は1件だけ保存し、設問を関連付ける。`Passage.part` は1・2・3・5のいずれかで、既定値は5。Part 1〜3では本文内の `[[1]]`〜`[[8]]` が `Question.order` に対応する。
+本文は1件だけ保存し、設問を関連付ける。`Passage.part` は1〜6のいずれかで、既定値は5。Part 1〜3では本文内の `[[1]]`〜`[[8]]` が `Question.order` に対応する。Part 4の `Passage.text` は空文字列とする。Part 6のサンプルはA〜Dの4文を空行で結び、4問の各選択肢で筆者を示す。回答には既存の `Attempt.selectedOptionLabel` を使う。
 
-Part 2・3の正答は `Question.acceptedWordsJson` に文字列の配列で保存し、Part 3の元の単語は `Question.wordStem` に保存する。Part 2・3の入力語は `Attempt.enteredWord` に、Part 1・5で選択したラベルは `Attempt.selectedOptionLabel` に保存する。いずれか一方だけを設定する。
+Part 6の登録フォームと生成下書きでは文章A〜Dを `texts` 配列で扱い、保存時は文章内の空白・改行を整えて同じ `Passage.text` に結合する。設問の比較の根拠には `Question.evidence` を使用する。
 
-Part 1〜3の解説に使う選択位置は、正答を入れた段落内のUTF-16位置とする。保存した文脈には完成した段落と教材IDを記録し、空欄付きの教材本文はそのまま保持する。Part 3の段落訳の本文ハッシュには、正答を入れた本文を使う。
+Part 2〜4の正答は `Question.acceptedWordsJson` に文字列の配列で保存し、Part 3の元の単語は `Question.wordStem` に保存する。Part 2〜4の入力語・語句は `Attempt.enteredWord` に、Part 1・5で選択したラベルは `Attempt.selectedOptionLabel` に保存する。いずれか一方だけを設定する。
+
+Part 1〜3の解説に使う選択位置は、正答を入れた段落内のUTF-16位置とする。保存した文脈には完成した段落と教材IDを記録し、空欄付きの教材本文はそのまま保持する。Part 1〜3の段落訳の本文ハッシュには、正答を入れた本文を使う。
+
+Part 4は各問の先頭の正答で完成した文を1段落として扱う。設問順に0〜5の段落番号を割り当て、選択位置と完成した文を既存の単語・構文テーブルに保存する。日本語訳は設問順の6文を空行で結んだ本文のハッシュとともに `Passage.translationJson` に保存する。
 
 このMVPでは、AIプロンプト、生成問題、苦手分野、他の試験技能のための専用テーブルは不要とする。
 追加機能の単語帳には§10の2テーブルを使用する。
@@ -69,7 +73,9 @@ Passage 1 ─────── * Question 1 ─────── * QuestionOpt
 | id | String | はい | 主キー |
 | passageId | String | はい | Passageへの外部キー |
 | order | Int | はい | 文章内での表示順 |
-| prompt | String | はい | 設問文 |
+| prompt | String | はい | 設問文。Part 4では元の文 |
+| keyWord | String? | Part 4 | 変更せずに使う指定語 |
+| targetSentence | String? | Part 4 | `[[1]]` で空欄を示した言い換え先の文 |
 | explanation | String | はい | 正答の解説 |
 | evidence | String? | いいえ | 根拠となる文・段落、または根拠を説明するメモ |
 | difficulty | String | はい | 難易度。例: `easy`、`medium`、`hard` |
@@ -113,7 +119,7 @@ Passage 1 ─────── * Question 1 ─────── * QuestionOpt
 | id | String | はい | 主キー |
 | questionId | String | はい | Questionへの外部キー |
 | selectedOptionLabel | String? | 4択の場合 | 選択したラベル（`A`〜`D`） |
-| enteredWord | String? | 記述式の場合 | 入力語（前後の空白を除いた表記） |
+| enteredWord | String? | 記述式の場合 | 入力語・語句（前後の空白を除いた表記） |
 | isCorrect | Boolean | はい | サーバー側で判定した正誤 |
 | categorySnapshot | String | はい | 回答時点のカテゴリ |
 | answeredAt | DateTime | はい | 回答送信日時 |
@@ -190,6 +196,8 @@ model Question {
   prompt      String
   acceptedWordsJson String?
   wordStem    String?
+  keyWord     String?
+  targetSentence String?
   explanation String
   evidence    String?
   difficulty  String           @default("medium")

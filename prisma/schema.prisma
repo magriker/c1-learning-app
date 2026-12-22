@@ -31,6 +31,8 @@ model Question {
   prompt      String
   acceptedWordsJson String?
   wordStem    String?
+  keyWord     String?
+  targetSentence String?
   explanation String
   evidence    String?
   difficulty  String           @default("medium")
