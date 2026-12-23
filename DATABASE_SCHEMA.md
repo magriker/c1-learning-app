@@ -4,7 +4,7 @@
 - 状態: 草案
 - データベース: SQLite
 - ORM: Prisma
-- 対象範囲: Reading and Use of English Part 1〜6の演習
+- 対象範囲: Reading and Use of English Part 1〜8の演習
 
 ## 1. 設計方針
 
@@ -15,7 +15,7 @@ MVPでは、次の4種類の情報を保存する。
 3. **QuestionOption（選択肢）:** 4つの選択肢（A〜D）のうちの1つ。
 4. **Attempt（回答履歴）:** 学習者が送信した1回の回答。
 
-本文は1件だけ保存し、設問を関連付ける。`Passage.part` は1〜6のいずれかで、既定値は5。Part 1〜3では本文内の `[[1]]`〜`[[8]]` が `Question.order` に対応する。Part 4の `Passage.text` は空文字列とする。Part 6のサンプルはA〜Dの4文を空行で結び、4問の各選択肢で筆者を示す。回答には既存の `Attempt.selectedOptionLabel` を使う。
+本文は1件だけ保存し、設問を関連付ける。`Passage.part` は1〜8のいずれかで、既定値は5。Part 1〜3では本文内の `[[1]]`〜`[[8]]` が `Question.order` に対応する。Part 4の `Passage.text` は空文字列とする。Part 6のサンプルはA〜Dの4文を空行で結び、4問の各選択肢で筆者を示す。回答には既存の `Attempt.selectedOptionLabel` を使う。
 
 Part 6の登録フォームと生成下書きでは文章A〜Dを `texts` 配列で扱い、保存時は文章内の空白・改行を整えて同じ `Passage.text` に結合する。設問の比較の根拠には `Question.evidence` を使用する。
 
@@ -50,6 +50,8 @@ Passage 1 ─────── * Question 1 ─────── * QuestionOpt
 ### Passage（文章）
 
 設問で共有する読解本文を保存する。
+
+Part 5の記事入力では、本文の語句・改行・前後の空白をそのまま保存する。設問生成で原文を書き換えず、既存の出典カラムと設問・根拠カラムを使うため、専用テーブルや追加カラムは設けない。
 
 | カラム | 型 | 必須 | 説明 |
 | --- | --- | --- | --- |
@@ -377,3 +379,14 @@ Attemptを取得し、`categorySnapshot`でグループ化して、カテゴリ�
 `analysis`には文の骨格・主節の要素・節の役割・修飾関係・構文のポイント・別例文・注記を含める。
 モデル名の専用カラムは設けない。解説の閲覧・生成だけでは保存せず、保存操作で1行をupsertする。
 教材のアーカイブ後も保持し、外部キーはRestrictとする。既存の教材・回答・単語データは変更しない。
+
+## Part 7の保存形式
+
+`Passage.part` は1〜7を許可する。Part 7では本文の6空欄と、各問に共通するA〜Gの7選択肢を保存する。選択肢のIDは設問ごとに異なり、同じ候補かどうかはラベルと本文で照合する。回答は `Attempt.selectedOptionLabel` に保存する。
+
+教材登録入力の `paragraphOptions` は共通候補の配列であり、専用カラムは追加しない。入力検証でラベル順に揃えて6問へ展開し、42件の既存 `QuestionOption` に保存する。正答は各問に1つ、全6問で異なるラベルとする。
+
+## Part 8の保存形式
+
+`Passage.part` のDB制約を追加マイグレーションで1〜8に広げる。Part 8は入力の `texts`（2〜6セクション）の内部空白・改行を1空白に整えて空行で結び、`Passage.text` に保存する。セクション数は本文の分割から復元できるため専用テーブル・カラムは追加しない。
+`Question.order` は1〜10。各問に実在するセクション数の `QuestionOption`（A〜F、本文は `Section A`等）を作り、各問に正答を1つ設定する。同じ正答ラベルを複数問に設定できる。解説と任意の根拠は既存カラムへ、回答は `Attempt.selectedOptionLabel` へ保存する。

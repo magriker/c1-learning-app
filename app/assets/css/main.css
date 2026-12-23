@@ -111,6 +111,9 @@ td { white-space: nowrap; }
 .passage-pane, .questions-pane { background: var(--color-reading-surface); }
 .reading-text { max-width: 85ch; margin: auto; font-family: var(--font-reading); font-size: 1.125rem; line-height: 1.8; overflow-wrap: anywhere; }
 .reading-text p { margin: 0 0 var(--space-6); scroll-margin-top: 7rem; }
+.paragraph-gap { display: block; margin-bottom: var(--space-6); font-family: var(--font-ui); }
+.paragraph-candidates { margin-top: var(--space-8); border-top: 1px solid var(--color-border); padding-top: var(--space-6); }
+.paragraph-candidate { margin-top: var(--space-6); }
 .reading-text p:target { background: var(--color-selected); }
 .reading-text ::selection { background: #c9dfcf; color: var(--color-primary); }
 .cloze-gap { min-width: 44px; padding: 0 var(--space-2); font-family: var(--font-ui); font-size: 0.875rem; }

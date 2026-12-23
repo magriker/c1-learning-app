@@ -41,6 +41,7 @@ it('preserves existing parts, their questions and option-answer history during m
       INSERT INTO "Question" ("id", "passageId", "order", "prompt", "explanation", "category", "updatedAt", "keyWord", "targetSentence", "acceptedWordsJson")
         VALUES ('q4', 'transform', 1, 'I regret ignoring it.', 'Saved transformation', 'paraphrasing', 1, 'WISH', 'I [[1]] it.', '["wish I had considered"]');`)
     await apply('20261217050000_cross_text_matching')
+    await apply('20261217060000_gapped_text')
     expect(db.prepare('SELECT part FROM Passage ORDER BY part').all()).toEqual([{ part: 1 }, { part: 2 }, { part: 3 }, { part: 4 }, { part: 5 }])
     expect(db.prepare('SELECT keyWord, targetSentence, acceptedWordsJson FROM Question WHERE id = ?').get('q4'))
       .toEqual({ keyWord: 'WISH', targetSentence: 'I [[1]] it.', acceptedWordsJson: '["wish I had considered"]' })

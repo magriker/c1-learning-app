@@ -12,6 +12,16 @@ describe('register and archive learning materials', () => {
   beforeEach(async () => { database = await createTestDatabase() })
   afterEach(async () => { await database?.cleanup() })
 
+  it('preserves pasted Part 5 text exactly through saving and practice retrieval', async () => {
+    const input = { ...makePassageInput(), text: '  Original article.\r\nA line.\r\n\r\nNext paragraph.  \n', sourceType: 'other' }
+    const created = await createPassage(input, database.prisma)
+    const stored = await database.prisma.passage.findUniqueOrThrow({ where: { id: created.id } })
+    expect(stored.text).toBe(input.text)
+    const practice = await getPracticePassage(created.id, database.prisma)
+    expect(practice!.text).toBe(input.text)
+    expect(JSON.stringify(practice)).not.toMatch(/"(?:isCorrect|explanation|evidence)"\s*:/)
+  })
+
   it('stores a complete ordered set and derives one correct option per question', async () => {
     const input = makePassageInput()
     input.title = '  My passage  '

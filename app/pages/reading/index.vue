@@ -8,6 +8,8 @@ const part = computed(() => {
   if (route.query.part === '3') return 3
   if (route.query.part === '4') return 4
   if (route.query.part === '6') return 6
+  if (route.query.part === '7') return 7
+  if (route.query.part === '8') return 8
   return 5
 })
 const visiblePassages = computed(() => passages.value?.filter(passage => passage.part === part.value))
@@ -25,6 +27,8 @@ const visiblePassages = computed(() => passages.value?.filter(passage => passage
       <NuxtLink to="/reading?part=4" :aria-current-value="part === 4 ? 'page' : 'false'">Part 4 · 指定語で言い換え</NuxtLink>
       <NuxtLink to="/reading" :aria-current-value="part === 5 ? 'page' : 'false'">Part 5 · 長文読解</NuxtLink>
       <NuxtLink to="/reading?part=6" :aria-current-value="part === 6 ? 'page' : 'false'">Part 6 · 意見の比較</NuxtLink>
+      <NuxtLink to="/reading?part=7" :aria-current-value="part === 7 ? 'page' : 'false'">Part 7 · 段落の補充</NuxtLink>
+      <NuxtLink to="/reading?part=8" :aria-current-value="part === 8 ? 'page' : 'false'">Part 8 · 情報の照合</NuxtLink>
     </nav>
     <p v-if="status === 'pending'" role="status">教材を読み込んでいます…</p>
     <div v-else-if="error" role="alert" class="card error">

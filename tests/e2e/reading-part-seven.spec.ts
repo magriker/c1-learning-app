@@ -1,0 +1,33 @@
+import { expect, test } from '@playwright/test'
+
+test('match six paragraph gaps, prevent reuse and see explanations and saved history', async ({ page, request }) => {
+  const id = 'sample-orchard-records-part-seven-v1'
+  const practice = await (await request.get(`/api/passages/${id}`)).json()
+  expect(JSON.stringify(practice)).not.toMatch(/"(?:isCorrect|explanation|evidence)"\s*:/)
+  await page.goto('/reading?part=7')
+  await page.getByRole('link', { name: 'Leaving room for questions', exact: true }).click()
+  await expect(page.locator('.paragraph-candidate')).toHaveCount(7)
+  await expect(page.locator('.paragraph-gap')).toHaveCount(6)
+  await expect(page.locator('.paragraph-gap').first()).toBeEnabled()
+  await page.locator('.paragraph-gap').first().press('Enter')
+  await expect(page.getByRole('heading', { name: 'Gap 1', exact: true })).toBeFocused()
+  const questions = page.locator('.questions > li')
+  const labels = ['B', 'E', 'G', 'A', 'D', 'F']
+  for (let i = 0; i < 6; i++) await questions.nth(i).getByRole('radio', { name: labels[i]!, exact: true }).check()
+  const submit = page.getByRole('button', { name: '6問まとめて回答する' })
+  await questions.nth(0).getByRole('radio', { name: 'E', exact: true }).check()
+  await expect(page.getByRole('alert')).toContainText('同じ段落を複数の空欄に使うことはできません')
+  await expect(submit).toBeDisabled()
+  await questions.nth(0).getByRole('radio', { name: 'B', exact: true }).check()
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await submit.press('Enter')
+  await expect(page.getByRole('heading', { name: '採点結果：6問中4問正解' })).toBeVisible()
+  await expect(questions.nth(0)).toContainText('正答：E')
+  await expect(questions.nth(0)).toContainText('Those numbers')
+  await expect(questions.nth(0).getByRole('radio', { name: 'B', exact: true })).toBeDisabled()
+  await page.getByRole('link', { name: /回答履歴を見る/ }).click()
+  const rows = page.locator('.history-entry').filter({ hasText: 'Part 7 · Leaving room for questions' })
+  await expect(rows).toHaveCount(6)
+  await expect(rows.filter({ hasText: '設問1' })).toContainText('不正解')
+})

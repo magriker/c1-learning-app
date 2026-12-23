@@ -15,6 +15,15 @@ const { data: passage, status, error, refresh } = await useFetch(
 const isPartOne = computed(() => passage.value?.part === 1)
 const isPartThree = computed(() => passage.value?.part === 3)
 const isPartSix = computed(() => passage.value?.part === 6)
+const isPartEight = computed(() => passage.value?.part === 8)
+const isTextMatching = computed(() => isPartSix.value || isPartEight.value)
+const isPartSeven = computed(() => passage.value?.part === 7)
+const paragraphChoices = computed(() => passage.value?.questions[0]?.options ?? [])
+const selectedParagraphs = computed(() => Object.fromEntries(passage.value?.questions.map(question => [question.order, question.options.find(option => option.id === answers.value[question.id])?.label]) ?? []))
+const hasDuplicateParagraph = computed(() => {
+  const labels = Object.values(selectedParagraphs.value).filter(Boolean)
+  return isPartSeven.value && new Set(labels).size !== labels.length
+})
 const isTransformation = computed(() => passage.value?.part === 4)
 const isWritten = computed(() => isTransformation.value || isWrittenPart(passage.value?.part))
 const isCloze = computed(() => isClozePart(passage.value?.part))
@@ -48,7 +57,7 @@ const answeredCount = computed(() => passage.value?.questions.filter((question) 
 const hasInvalidWord = computed(() => !isTransformation.value && Object.values(enteredWords.value)
   .some(word => word.trim() && normalizeOpenClozeWord(word) === null))
 const canSubmit = computed(() => isReady.value && !!passage.value && answeredCount.value === passage.value.questions.length
-  && passage.value.questions.length > 0 && !isSubmitting.value && !result.value)
+  && passage.value.questions.length > 0 && !hasDuplicateParagraph.value && !isSubmitting.value && !result.value)
 const resultsById = computed(() => Object.fromEntries(result.value?.results.map(item => [item.questionId, item]) || []))
 const questionsWithResults = computed(() => passage.value?.questions.map(question => ({
   ...question, result: resultsById.value[question.id],
@@ -245,7 +254,7 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
 
 <template>
   <main class="page reading-page" :class="{ 'transformation-page': isTransformation }">
-    <NuxtLink class="back-link" :to="isCloze || isTransformation || isPartSix ? `/reading?part=${passage?.part}` : '/reading'">← 文章一覧</NuxtLink>
+    <NuxtLink class="back-link" :to="isCloze || isTransformation || isTextMatching || isPartSeven || isPartEight ? `/reading?part=${passage?.part}` : '/reading'">← 文章一覧</NuxtLink>
     <p v-if="status === 'pending'" role="status">教材を読み込んでいます…</p>
     <div v-else-if="error" role="alert" class="card error">
       <p v-if="error.statusCode === 404">この教材は見つからないか、現在利用できません。</p>
@@ -279,6 +288,8 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
       <p v-else-if="isWritten">本文中の各空欄に英単語を1語ずつ入力し、最後に8問まとめて回答してください。</p>
       <p v-else-if="isPartOne">各空欄に最も合う語句を選び、最後に8問まとめて回答してください。</p>
       <p v-else-if="isPartSix">A〜Dの4つの文章を読み比べ、各設問に合う筆者を選んでください。同じ筆者を複数回選べます。最後に4問まとめて回答します。</p>
+      <p v-else-if="isPartEight">各設問の情報・意見・経験が述べられているセクションを選んでください。同じセクションを複数回選べます。最後に10問まとめて回答します。</p>
+      <p v-else-if="isPartSeven">空欄の前後につながる段落をA〜Gから選び、6問まとめて回答してください。各候補は1回だけ使え、1つ余ります。</p>
       <p v-else>すべての問題を選択してから、最後にまとめて回答してください。</p>
       <div v-if="!reviewError" class="reading-layout">
         <section v-if="!isTransformation || completedText" class="passage-pane" aria-labelledby="passage-heading">
@@ -287,16 +298,25 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
             :stems="isPartThree ? wordStems : undefined"
             :disabled="!isReady || isSubmitting" @navigate="focusGapQuestion" @input="(order, word) => enteredWords[order] = word" />
           <template v-else>
-            <PassageTranslationControl :passage-id="passage.id"
+            <PassageTranslationControl v-if="!isPartSeven" :passage-id="passage.id"
               @change="paragraphTranslations = $event.paragraphs; showParagraphTranslations = $event.visible" />
             <p class="muted">調べたい単語・表現や1文を選択してください。解説を作成する際は、選択箇所と前後の段落をOpenAIに送ります。</p>
             <article ref="article" lang="en" class="reading-text" tabindex="0" @keyup="captureSelection">
               <template v-for="(paragraph, index) in paragraphs" :key="index">
-                <h3 v-if="isPartSix">Text {{ ['A', 'B', 'C', 'D'][index] }}</h3>
-                <p :id="`paragraph-${index}`" :data-paragraph="index">{{ paragraph }}</p>
+                <h3 v-if="isTextMatching">{{ isPartEight ? 'Section' : 'Text' }} {{ passage.questions[0]?.options[index]?.label }}</h3>
+                <button v-if="isPartSeven && /^\[\[\d+\]\]$/.test(paragraph)" type="button" lang="ja" class="button-secondary paragraph-gap" :disabled="!isReady"
+                  @click="focusGapQuestion(Number(paragraph.slice(2, -2)))">空欄{{ Number(paragraph.slice(2, -2)) }}{{ selectedParagraphs[Number(paragraph.slice(2, -2))] ? ` · ${selectedParagraphs[Number(paragraph.slice(2, -2))]}` : '' }}</button>
+                <p v-else :id="`paragraph-${index}`" :data-paragraph="index">{{ paragraph }}</p>
                 <p v-if="showParagraphTranslations && paragraphTranslations?.[index]" class="paragraph-translation" lang="ja">{{ paragraphTranslations[index] }}</p>
               </template>
             </article>
+            <div v-if="isPartSeven" class="paragraph-candidates">
+              <h2>段落候補（A〜G）</h2>
+              <div v-for="option in paragraphChoices" :key="option.id" class="paragraph-candidate">
+                <h3 lang="en">{{ option.label }}</h3>
+                <p lang="en" class="reading-text">{{ option.text }}</p>
+              </div>
+            </div>
             <div v-if="selectionInput || syntaxSelection || selectionError" ref="selectionToolbar"
               class="selection-toolbar" role="group" aria-label="選択した英文の操作" @mousedown.prevent>
               <p v-if="selectionError" class="error" role="status">{{ selectionError }}</p>
@@ -317,16 +337,16 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
                 :correct-answer="question.result && 'acceptedWords' in question.result ? question.result.acceptedWords[0] : undefined"
                 :disabled="!isReady || isSubmitting" />
               <template v-else>
-                <p v-if="!isCloze" class="question-number">Question {{ index + 1 }}</p>
-                <h3 :id="`question-${question.id}`" :tabindex="isPartOne ? -1 : undefined">{{ question.prompt }}</h3>
+                <p v-if="!isCloze && !isPartSeven" class="question-number">Question {{ index + 1 }}</p>
+                <h3 :id="`question-${question.id}`" :tabindex="isPartOne || isPartSeven ? -1 : undefined">{{ question.prompt }}</h3>
               </template>
               <fieldset v-if="!isWritten" :aria-labelledby="`question-${question.id}`" :disabled="!isReady || isSubmitting || !!result">
-              <ol class="options" :class="{ 'text-matching-options': isPartSix }" :aria-label="isPartSix ? '筆者を選択' : 'Answer options'">
+              <ol class="options" :class="{ 'text-matching-options': isTextMatching || isPartSeven }" :aria-label="isPartSeven ? '段落を選択' : isPartEight ? 'セクションを選択' : isPartSix ? '筆者を選択' : 'Answer options'">
                 <li v-for="option in question.options" :key="option.id">
                   <label class="option-choice">
                   <input v-model="answers[question.id]" type="radio" :name="question.id" :value="option.id" required>
                   <span class="option-label">{{ option.label }}</span>
-                  <span v-if="!isPartSix">{{ option.text }}</span>
+                  <span v-if="!isTextMatching && !isPartSeven">{{ option.text }}</span>
                   </label>
                 </li>
               </ol>
@@ -360,6 +380,7 @@ useHead({ title: () => `${passage.value?.title || '読解演習'} | C1 English L
           <div v-if="!result" class="submission-panel">
             <p role="status">{{ passage.questions.length }}問中{{ answeredCount }}問{{ isWritten ? '入力済み' : '選択済み' }}</p>
             <p v-if="hasInvalidWord" id="open-cloze-hint" class="error" role="alert">空欄には英単語を1語ずつ入力してください。</p>
+            <p v-if="hasDuplicateParagraph" class="error" role="alert">同じ段落を複数の空欄に使うことはできません。選択を変更してください。</p>
             <p v-if="submissionError" role="alert" class="error">{{ submissionError }}</p>
             <button type="submit" :disabled="!canSubmit">
               {{ isSubmitting ? '採点・保存中…' : `${passage.questions.length}問まとめて回答する` }}

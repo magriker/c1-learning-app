@@ -7,6 +7,7 @@ import { seedPartTwoSample } from './seed-part-two'
 import { seedPartThreeSample } from './seed-part-three'
 import { seedPartFourSample } from './seed-part-four'
 import { seedPartSixSample } from './seed-part-six'
+import { seedPartSevenSample } from './seed-part-seven'
 
 const prisma = createPrismaClient(getDatabaseUrl())
 try {
@@ -22,6 +23,8 @@ try {
   console.log(`Sample passage ready: ${partFour.id}`)
   const partSix = await seedPartSixSample(prisma)
   console.log(`Sample passage ready: ${partSix.id}`)
+  const partSeven = await seedPartSevenSample(prisma)
+  console.log(`Sample passage ready: ${partSeven.id}`)
 } finally {
   await prisma.$disconnect()
 }

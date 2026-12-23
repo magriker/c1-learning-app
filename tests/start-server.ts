@@ -6,6 +6,7 @@ import { seedPartTwoSample } from '../prisma/seed-part-two'
 import { seedPartThreeSample } from '../prisma/seed-part-three'
 import { seedPartFourSample } from '../prisma/seed-part-four'
 import { seedPartSixSample } from '../prisma/seed-part-six'
+import { seedPartSevenSample } from '../prisma/seed-part-seven'
 import { createTestDatabase } from './helpers/database'
 
 const database = await createTestDatabase()
@@ -15,6 +16,7 @@ await seedPartTwoSample(database.prisma)
 await seedPartThreeSample(database.prisma)
 await seedPartFourSample(database.prisma)
 await seedPartSixSample(database.prisma)
+await seedPartSevenSample(database.prisma)
 await database.prisma.$disconnect()
 
 const server = spawn(process.execPath, [

@@ -5,6 +5,8 @@ import { categoryLabels } from '../../shared/utils/learning'
 import { makePassageInput } from '../helpers/material'
 import { makeTransformationInput } from '../helpers/transformation'
 import { makeCrossTextInput } from '../helpers/cross-text'
+import { makeGappedTextInput } from '../helpers/gapped-text'
+import { makeMultipleMatchingInput } from '../helpers/multiple-matching'
 
 function validOutput() {
   const draft = makePassageInput('An original generated title')
@@ -53,6 +55,73 @@ function validPartTwoOutput() {
 }
 
 describe('GPT-6 Luna passage generation', () => {
+  it('generates editable C1 Part 8 with the chosen section count, ten questions and extracted evidence', async () => {
+    for (const count of [2, 4, 6]) {
+      const input = makeMultipleMatchingInput('Generated Part 8', count)
+      const raw = { title: input.title, texts: input.texts, questions: input.questions.map(q => ({ prompt: q.prompt, correctOptionLabel: q.correctOptionLabel, explanation: q.explanation })) }
+      const createResponse = vi.fn(async () => responseFor(raw))
+      const { draft } = await generatePassageDraft({ part: 8, topic: 'Neighbourhoods', sectionCount: count }, { apiKey: 'test', createResponse })
+      expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+        input: JSON.stringify({ topic: 'Neighbourhoods', sectionCount: count }),
+        instructions: expect.stringMatching(/Part 8 \(Multiple Matching\)[\s\S]*CEFR C1[\s\S]*NOT Part 6/),
+        text: { format: expect.objectContaining({ schema: expect.objectContaining({ properties: expect.objectContaining({ texts: expect.objectContaining({ minItems: count, maxItems: count }), questions: expect.objectContaining({ minItems: 10, maxItems: 10 }) }) }) }) },
+      }))
+      expect(draft).toMatchObject({ part: 8, texts: input.texts, sourceType: 'custom' })
+      expect(draft.questions).toHaveLength(10)
+      expect(draft.questions[0]!.options).toHaveLength(count)
+      expect(draft.questions[0]!.evidence).toBe(`A: ${input.texts![0]}`)
+      expect(draft.questions[4]!.correctOptionLabel).toBe(input.questions[4]!.correctOptionLabel)
+    }
+    const input = makeMultipleMatchingInput()
+    await expect(generatePassageDraft({ part: 8, topic: 'Neighbourhoods' }, { apiKey: 'test', createResponse: async () => responseFor(input) })).resolves.toHaveProperty('draft.part', 8)
+  })
+
+  it('rejects malformed Part 8 sections, unavailable answers, question counts, explanations and length', async () => {
+    const input = makeMultipleMatchingInput()
+    const cases = [
+      [{ ...input, texts: input.texts!.slice(0, 3) }, 'INVALID_PARAGRAPHS'],
+      [{ ...input, texts: ['', ...input.texts!.slice(1)] }, 'INVALID_PARAGRAPHS'],
+      [{ ...input, texts: input.texts!.map(() => input.texts![0]) }, 'INVALID_DRAFT'],
+      [{ ...input, questions: input.questions.slice(0, 9) }, 'INVALID_DRAFT'],
+      ...[{ correctOptionLabel: 'E' }, { correctOptionLabel: 'Z' }, { prompt: '' }, { explanation: '' }].map(change => [{ ...input, questions: [{ ...input.questions[0], ...change }, ...input.questions.slice(1)] }, 'INVALID_DRAFT']),
+      [{ ...input, texts: ['Tiny A.', 'Tiny B.', 'Tiny C.', 'Tiny D.'] }, 'INVALID_LENGTH'],
+      [{ ...input, texts: input.texts!.map(t => `${t} ${'word '.repeat(150)}`) }, 'INVALID_LENGTH'],
+    ] as const
+    for (const [body, code] of cases) await expect(generatePassageDraft({ part: 8, topic: 'Neighbourhoods' }, { apiKey: 'test', createResponse: async () => responseFor(body) })).rejects.toMatchObject({ code })
+    const createResponse = vi.fn(async () => responseFor(input))
+    for (const sectionCount of [null, '4', 1, 7, 2.5]) await expect(generatePassageDraft({ part: 8, topic: 'Neighbourhoods', sectionCount }, { apiKey: 'test', createResponse })).rejects.toMatchObject({ code: 'INVALID_SECTION_COUNT', statusCode: 400 })
+    expect(createResponse).not.toHaveBeenCalled()
+  })
+  it('requests C1 Part 7 and returns editable shared candidates with actual surrounding evidence', async () => {
+    const input = makeGappedTextInput()
+    const raw = { title: input.title, paragraphs: input.text.split('\n\n'), paragraphOptions: input.paragraphOptions, questions: input.questions }
+    const createResponse = vi.fn(async () => responseFor(raw))
+    const { draft } = await generatePassageDraft({ part: 7, topic: 'Neighbourhoods' }, { apiKey: 'test', createResponse })
+    expect(createResponse).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: expect.stringMatching(/Part 7 \(Gapped Text\)[\s\S]*CEFR C1[\s\S]*BOTH the preceding and following/),
+      text: { format: expect.objectContaining({ schema: expect.objectContaining({ required: ['title', 'paragraphs', 'paragraphOptions', 'questions'] }) }) },
+    }))
+    expect(draft).toMatchObject({ part: 7, text: input.text, paragraphOptions: input.paragraphOptions })
+    expect(draft.questions).toHaveLength(6)
+    expect(draft.questions[0]!.evidence).toBe(`空欄前: ${raw.paragraphs[0]}\n\n空欄後: ${raw.paragraphs[2]}`)
+    expect(draft.questions[0]!.options).toEqual(input.paragraphOptions)
+  })
+
+  it('rejects invalid Part 7 structure, candidates, explanations, duplicate answers and completed length', async () => {
+    const input = makeGappedTextInput()
+    const raw = { title: input.title, paragraphs: input.text.split('\n\n'), paragraphOptions: input.paragraphOptions!, questions: input.questions }
+    const cases = [
+      [{ ...raw, paragraphs: raw.paragraphs.slice(0, 12) }, 'INVALID_PARAGRAPHS'],
+      [{ ...raw, paragraphs: raw.paragraphs.map(p => p.replace('[[6]]', '[[5]]')) }, 'INVALID_DRAFT'],
+      [{ ...raw, paragraphs: raw.paragraphs.map((p, i) => i === 0 ? `${p}\n\nExtra paragraph.` : p) }, 'INVALID_DRAFT'],
+      [{ ...raw, paragraphOptions: raw.paragraphOptions.slice(0, 6) }, 'INVALID_DRAFT'],
+      ...[{ correctOptionLabel: 'H' }, { correctOptionLabel: 'B' }, { explanation: '' }].map(change => [{ ...raw, questions: [{ ...raw.questions[0], ...change }, ...raw.questions.slice(1)] }, 'INVALID_DRAFT']),
+      [{ ...raw, paragraphOptions: raw.paragraphOptions.map(option => ({ ...option, text: 'Identical paragraph.' })) }, 'INVALID_DRAFT'],
+      [{ ...raw, paragraphs: raw.paragraphs.map((p, i) => i % 2 === 0 ? 'Short.' : p), paragraphOptions: raw.paragraphOptions.map(option => ({ ...option, text: `Short ${option.label}.` })) }, 'INVALID_LENGTH'],
+      [{ ...raw, paragraphOptions: raw.paragraphOptions.map(option => ({ ...option, text: `${option.text} ${'word '.repeat(100)}` })) }, 'INVALID_LENGTH'],
+    ] as const
+    for (const [body, code] of cases) await expect(generatePassageDraft({ part: 7, topic: 'Neighbourhoods' }, { apiKey: 'test', createResponse: async () => responseFor(body) })).rejects.toMatchObject({ code })
+  })
   it('requests four C1 texts and comparative questions and extracts actual evidence from multiple texts', async () => {
     const raw = validPartSixOutput()
     const createResponse = vi.fn(async () => responseFor(raw))
@@ -98,7 +167,7 @@ describe('GPT-6 Luna passage generation', () => {
     for (const topic of [null, 42, [], {}, 'x'.repeat(201)]) {
       await expect(generatePassageDraft({ part: 4, topic }, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ code: 'INVALID_TOPIC' })
     }
-    for (const part of [1, 2, 3, 5, 6]) {
+    for (const part of [1, 2, 3, 5, 6, 7, 8]) {
       await expect(generatePassageDraft({ part, topic: '  ' }, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ code: 'INVALID_TOPIC' })
     }
     expect(createResponse).not.toHaveBeenCalled()
@@ -245,7 +314,7 @@ describe('GPT-6 Luna passage generation', () => {
       await expect(generatePassageDraft(body, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ statusCode: 400 })
     }
     await expect(generatePassageDraft({ topic: 'Environment' }, { apiKey: '', createResponse })).rejects.toMatchObject({ statusCode: 503 })
-    await expect(generatePassageDraft({ topic: 'Environment', part: 7 }, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_PART' })
+    await expect(generatePassageDraft({ topic: 'Environment', part: 9 }, { apiKey: 'test-key', createResponse })).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_PART' })
     expect(createResponse).not.toHaveBeenCalled()
   })
 
